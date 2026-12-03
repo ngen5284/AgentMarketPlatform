@@ -8,8 +8,8 @@
 |---|---|
 | **프로젝트 명** | AI Agent Marketplace Platform (에이전트 마켓플레이스 플랫폼) |
 | **문서 명** | 기능 및 비기능 요구사항 정의서 (SRS: Software Requirements Specification) |
-| **문서 버전** | v1.0.0 |
-| **작성 일자** | 2026-11-25 |
+| **문서 버전** | v1.1.0 |
+| **작성 일자** | 2026-12-03 |
 | **작성자** | 3번 파트 담당자 (`Jeongkihoon`) |
 | **프로젝트 범위** | 에이전트 규격화, 3단계 업로드 검증 엔진, 다운로드 패키징, Human-in-the-Loop 안전성 보장 |
 
@@ -71,12 +71,12 @@ flowchart LR
 | 요구사항 ID | 기능 명칭 | 중요도 | 상세 기능 설명 | 인수 조건 (Acceptance Criteria) |
 |:---:|---|:---:|---|---|
 | **FR-3-01** | 에이전트 유형 분류 체계 | **필수(High)** | • 에이전트를 `TOOL`(도구형)과 `AGENTIC`(자율형)으로 명확히 구분<br>• `TOOL`: `entrypoint`, `inputSchema`, `outputSchema` 명세<br>• `AGENTIC`: `prompt`, `requiredTools`, `modelRecommendation` 명세 | `manifest.json` 파싱 시 `type`에 따라 필수 필드 누락 여부를 정확히 판별해야 함 |
-| **FR-3-02** | 1단계: 구조 검증 엔진 | **필수(High)** | • 패키지 필수 파일(`manifest.json`, `agent.py`) 존재 검사<br>• ID 명명규칙(`^[A-Za-z0-9_-]+$`) 및 JSON 문법 검사<br>• 입출력 스키마의 JSON Schema 문법 적합성 검사 | 규격에 맞지 않는 속성이나 파일 누락 시 1단계에서 명확한 에러 메시지와 함께 반려 |
-| **FR-3-03** | 2단계: 코드 보안 검증 (피클 사태 방어) | **필수(High)** | • 시스템 파괴 함수(`os.system`, `subprocess`, `eval`, `exec`) 차단<br>• **비인가 매크로/스크래핑 라이브러리(`selenium`, `playwright`, `pyautogui`, `keyboard` 등) 업로드 원천 차단** | 매크로 import 코드가 감지되면 `SECURITY` 단계에서 차단 사유를 명시하고 등록 거부 |
-| **FR-3-04** | 3단계: 프롬프트 보안 검증 | **보통(Med)** | • 에이전틱 에이전트의 `prompt` 내 악의적 탈옥(Jailbreak) 및 지시 무시(*"Ignore previous instructions"*) 패턴 탐지 | 탈옥/기밀 유출 유도 프롬프트 감지 시 `PROMPT_SECURITY` 단계에서 반려 |
-| **FR-3-05** | 위험도 자동 산정 및 HITL 강제 | **필수(High)** | • 에이전트 텍스트 분석을 통해 위험도를 `LOW`, `MEDIUM`, `CRITICAL`로 자동 분류<br>• 결제, 예약, 개인정보 관련 에이전트는 `CRITICAL`로 판정하고 `requiresConfirmation: true` 자동 강제 | 결제/예약 키워드 감지 시 사람 승인(`requiresConfirmation`)이 활성화되어야 함 |
+| **FR-3-02** | 1단계: 구조·권한·파이프라인 검증 | **필수(High)** | • `manifest.json`/`agent.json` 및 `name`/`agentName` 호환 파싱<br>• ID 명명규칙(`^[A-Za-z0-9_-]+$`) 및 JSON Schema 적합성 검사<br>• 와일드카드 권한(`*`, `all`) 차단 및 `pipelineSteps` 최대 10단계 상한 검사 | 규격 위반, 포괄 권한, 안전 상한 초과 시 1단계에서 명확한 사유와 함께 반려 |
+| **FR-3-03** | 2단계: 코드·비용·자격증명 보안 검증 | **필수(High)** | • 시스템 파괴·우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 차단<br>• **비인가 매크로(`selenium`, `playwright` 등) 및 해킹·원격제어 모듈(`socket`, `nmap`, `paramiko` 등) 차단**<br>• 무한 루프(`while True`), 파괴 패턴(`shutil.rmtree`, `DROP TABLE`), API 키 하드코딩/`os.environ` 덤프 차단 | 차단 패턴 감지 시 `SECURITY` 단계에서 차단 사유를 명시하고 등록 거부 |
+| **FR-3-04** | 3단계: 프롬프트 및 Tool Poisoning 방어 | **필수(High)** | • `AGENTIC`의 `prompt`뿐 아니라 `TOOL`/`AGENTIC` 공통으로 `description`, 입출력 스키마 내 탈옥·지시 무시·기밀 유출 유도 문구 탐지 | 탈옥/기밀 유출/도구 설명 오염 감지 시 `PROMPT_SECURITY` 단계에서 반려 |
+| **FR-3-05** | 위험도 자동 산정, HITL 및 가드레일 강제 | **필수(High)** | • 텍스트 및 선언된 `permissions` 분석을 통해 `LOW`, `MEDIUM`, `CRITICAL` 자동 분류<br>• `CRITICAL` 판정 시 `requiresConfirmation`, `guardrails.sandboxRequired`, `auditPolicy.logApprovals` 자동 강제 | 고위험 키워드·권한 감지 시 HITL 승인, 격리 플래그, 감사 로그 정책이 자동 활성화되어야 함 |
 | **FR-3-06** | 의존성 번들러 (Dependency Bundler) | **보통(Med)** | • `AGENTIC` 에이전트가 요구하는 `requiredTools` 목록의 도구들을 탐색하여 하나의 묶음 패키지(Bundle)로 생성 | 요구 도구 누락 여부(`missingTools`)를 판별하고 완전한 번들(`isComplete: true`) 생성 |
-| **FR-3-07** | 다운로드 패키지 빌더 | **필수(High)** | • 사용자가 다운로드하여 본인의 LLM에 결합할 수 있도록 표준 `agent.json` 빌드<br>• 도구형은 MCP 바인딩, 에이전틱형은 프롬프트/도구 체인 바인딩 메타데이터 포함 | FastMCP 및 Claude Desktop이 즉시 읽을 수 있는 표준 JSON 형태로 생성 |
+| **FR-3-07** | 다운로드 패키지 빌더 (Schema v2.2.0) | **필수(High)** | • 표준 `agent.json` (`v2.2.0`) 빌드: `executionLimits`, `guardrails`, `auditPolicy`, MCP/파이프라인 바인딩 포함<br>• **순수 JS SHA-256 무결성 해시(`integrity.codeHash`, `packageHash`)** 자동 생성 | FastMCP 및 브라우저/로컬 커넥터가 무결성·가드레일과 함께 즉시 읽을 수 있는 JSON 생성 |
 | **FR-3-08** | 검증 CLI 도구 제공 | **보통(Med)** | • 터미널 환경에서 `node agent-validator/cli.js <경로>` 실행 지원<br>• 팀원(백엔드/프론트엔드)이 로컬에서 패키지를 즉시 테스트할 수 있는 인터페이스 제공 | 정상/비정상 에이전트에 대해 Exit Code(0/1) 및 콘솔 리포트를 정확히 출력 |
 
 ---
@@ -128,7 +128,7 @@ flowchart LR
 ### 6.2 다운로드 패키지 (`agent.json`) 규격
 ```json
 {
-  "schemaVersion": "2.1.0",
+  "schemaVersion": "2.2.0",
   "packageType": "AGENTIC",
   "riskLevel": "CRITICAL",
   "agent": {
@@ -136,16 +136,38 @@ flowchart LR
     "name": "정책 리스크 분석 에이전트",
     "version": "1.0.0",
     "requiresConfirmation": true,
+    "executionLimits": {
+      "maxLoops": 5,
+      "maxCallsPerMinute": 20,
+      "preferLocalLlm": true
+    },
+    "guardrails": {
+      "requireApprovalBeforeExternalCall": true,
+      "allowedDomains": [],
+      "readOnlyMode": false,
+      "sandboxRequired": true
+    },
+    "auditPolicy": {
+      "logToolCalls": true,
+      "logApprovals": true,
+      "retentionRequired": true
+    },
     "permissions": ["network:api"]
   },
   "agenticBinding": {
     "systemPrompt": "당신은 플랫폼 정책 분석 전문 AI입니다.",
     "requiredTools": ["text_analyzer"],
+    "pipelineSteps": null,
     "recommendedModel": "gemini-2.5-flash / gpt-4o",
     "executionMode": "autonomous-loop"
   },
+  "integrity": {
+    "algorithm": "sha256",
+    "codeHash": "<64-hex>",
+    "packageHash": "<64-hex>"
+  },
   "code": "def run(task: str) -> str: ...",
-  "validatedAt": "2026-11-25T12:00:00.000Z"
+  "validatedAt": "2026-12-03T05:50:00.000Z"
 }
 ```
 

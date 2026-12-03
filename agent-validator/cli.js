@@ -23,14 +23,16 @@ let manifestPath = resolved;
 let agentDir = resolved;
 
 if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
-    manifestPath = path.join(resolved, "manifest.json");
+    const manifestCandidate = path.join(resolved, "manifest.json");
+    const agentJsonCandidate = path.join(resolved, "agent.json");
+    manifestPath = fs.existsSync(manifestCandidate) ? manifestCandidate : agentJsonCandidate;
     agentDir = resolved;
 } else {
     agentDir = path.dirname(resolved);
 }
 
 if (!fs.existsSync(manifestPath)) {
-    console.error(`\n❌ 오류: manifest.json을 찾을 수 없습니다: ${manifestPath}\n`);
+    console.error(`\n❌ 오류: manifest.json 또는 agent.json을 찾을 수 없습니다: ${agentDir}\n`);
     process.exit(1);
 }
 

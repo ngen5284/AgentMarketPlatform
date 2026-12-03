@@ -48,6 +48,12 @@ BLOCKED_MODULES = {
     "keyboard",
     "mouse",
     "splinter",
+    "socket",
+    "scapy",
+    "nmap",
+    "paramiko",
+    "ftplib",
+    "telnetlib",
 }
 
 EXCLUDED_DIRS = {
@@ -131,7 +137,7 @@ def _scan_python_file(file_path: Path, package_dir: Path) -> list[dict]:
                         "severity": "block",
                         "file": relative_path,
                         "line": node.lineno,
-                        "reason": f"비인가 웹 매크로/스크래핑 모듈 import 차단 (피클 사태 방어): {alias.name}",
+                        "reason": f"비인가 매크로·보안 위험 모듈 import 차단: {alias.name}",
                     })
                 elif alias.name in WARNING_MODULES:
                     findings.append({
@@ -155,7 +161,7 @@ def _scan_python_file(file_path: Path, package_dir: Path) -> list[dict]:
                     "severity": "block",
                     "file": relative_path,
                     "line": node.lineno,
-                    "reason": f"비인가 웹 매크로/스크래핑 모듈 import 차단 (피클 사태 방어): {module}",
+                    "reason": f"비인가 매크로·보안 위험 모듈 import 차단: {module}",
                 })
             elif module in WARNING_MODULES:
                 findings.append({

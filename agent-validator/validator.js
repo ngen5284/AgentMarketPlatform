@@ -16,6 +16,65 @@
  *    - 다운로드 패키지 빌더 (buildDownloadPackage): LLM/MCP 즉시 연동 규격
  */
 
+// 순수 JS SHA-256 해시 유틸 (Node.js 및 웹 브라우저 ES Module 공용 - NFR-MOD-01 준수)
+const SHA256_K = [
+    0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
+    0xd807aa98, 0x12835b01, 0x243185be, 0x550c7dc3, 0x72be5d74, 0x80deb1fe, 0x9bdc06a7, 0xc19bf174,
+    0xe49b69c1, 0xefbe4786, 0x0fc19dc6, 0x240ca1cc, 0x2de92c6f, 0x4a7484aa, 0x5cb0a9dc, 0x76f988da,
+    0x983e5152, 0xa831c66d, 0xb00327c8, 0xbf597fc7, 0xc6e00bf3, 0xd5a79147, 0x06ca6351, 0x14292967,
+    0x27b70a85, 0x2e1b2138, 0x4d2c6dfc, 0x53380d13, 0x650a7354, 0x766a0abb, 0x81c2c92e, 0x92722c85,
+    0xa2bfe8a1, 0xa81a664b, 0xc24b8b70, 0xc76c51a3, 0xd192e819, 0xd6990624, 0xf40e3585, 0x106aa070,
+    0x19a4c116, 0x1e376c08, 0x2748774c, 0x34b0bcb5, 0x391c0cb3, 0x4ed8aa4a, 0x5b9cca4f, 0x682e6ff3,
+    0x748f82ee, 0x78a5636f, 0x84c87814, 0x8cc70208, 0x90befffa, 0xa4506ceb, 0xbef9a3f7, 0xc67178f2
+];
+
+function sha256Hex(message) {
+    const bytes = new TextEncoder().encode(message || "");
+    const bitLen = bytes.length * 8;
+    const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
+    const padded = new Uint8Array(paddedLen);
+    padded.set(bytes);
+    padded[bytes.length] = 0x80;
+    const view = new DataView(padded.buffer);
+    view.setUint32(paddedLen - 8, Math.floor(bitLen / 0x100000000), false);
+    view.setUint32(paddedLen - 4, bitLen >>> 0, false);
+
+    let h0 = 0x6a09e667, h1 = 0xbb67ae85, h2 = 0x3c6ef372, h3 = 0xa54ff53a;
+    let h4 = 0x510e527f, h5 = 0x9b05688c, h6 = 0x1f83d9ab, h7 = 0x5be0cd19;
+    const w = new Uint32Array(64);
+    const rotr = (x, n) => (x >>> n) | (x << (32 - n));
+
+    for (let i = 0; i < paddedLen; i += 64) {
+        for (let t = 0; t < 16; t++) {
+            w[t] = view.getUint32(i + t * 4, false);
+        }
+        for (let t = 16; t < 64; t++) {
+            const s0 = rotr(w[t - 15], 7) ^ rotr(w[t - 15], 18) ^ (w[t - 15] >>> 3);
+            const s1 = rotr(w[t - 2], 17) ^ rotr(w[t - 2], 19) ^ (w[t - 2] >>> 10);
+            w[t] = (w[t - 16] + s0 + w[t - 7] + s1) >>> 0;
+        }
+        let a = h0, b = h1, c = h2, d = h3, e = h4, f = h5, g = h6, h = h7;
+        for (let t = 0; t < 64; t++) {
+            const S1 = rotr(e, 6) ^ rotr(e, 11) ^ rotr(e, 25);
+            const ch = (e & f) ^ (~e & g);
+            const temp1 = (h + S1 + ch + SHA256_K[t] + w[t]) >>> 0;
+            const S0 = rotr(a, 2) ^ rotr(a, 13) ^ rotr(a, 22);
+            const maj = (a & b) ^ (a & c) ^ (b & c);
+            const temp2 = (S0 + maj) >>> 0;
+            h = g; g = f; f = e; e = (d + temp1) >>> 0;
+            d = c; c = b; b = a; a = (temp1 + temp2) >>> 0;
+        }
+        h0 = (h0 + a) >>> 0; h1 = (h1 + b) >>> 0; h2 = (h2 + c) >>> 0; h3 = (h3 + d) >>> 0;
+        h4 = (h4 + e) >>> 0; h5 = (h5 + f) >>> 0; h6 = (h6 + g) >>> 0; h7 = (h7 + h) >>> 0;
+    }
+
+    return [h0, h1, h2, h3, h4, h5, h6, h7]
+        .map(v => v.toString(16).padStart(8, "0"))
+        .join("");
+}
+
+export const MAX_PIPELINE_STEPS = 10;
+
 export const AgentType = {
     TOOL: "TOOL",         // LLM이 호출하는 단일 기능/함수형 도구
     AGENTIC: "AGENTIC"    // 자체 목표, 프롬프트, 도구 오케스트레이션을 갖춘 자율형 에이전트
@@ -42,7 +101,30 @@ export const BLOCKED_CALLS = [
     "pty.spawn",
     "ctypes.",
     "pickle.loads",
-    "marshal.loads"
+    "marshal.loads",
+    "importlib.import_module"
+];
+
+// 1-1. [비인간 아이덴티티(NHI) 보안 기사 반영] 하드코딩된 API 키/자격증명 패턴
+export const BLOCKED_SECRET_PATTERNS = [
+    { name: "OpenAI/Anthropic API Key", regex: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b/ },
+    { name: "Google API Key", regex: /\bAIza[0-9A-Za-z_-]{30,}\b/ },
+    { name: "GitHub Token", regex: /\bghp_[A-Za-z0-9]{30,}\b/ },
+    { name: "AWS Access Key", regex: /\bAKIA[0-9A-Z]{16}\b/ }
+];
+
+// 1-2. 전체 환경변수 일괄 덤프/탈취 위험 패턴
+export const BLOCKED_ENV_DUMP_PATTERNS = [
+    /dict\s*\(\s*os\.environ\s*\)/,
+    /os\.environ\.(items|values|copy)\s*\(/
+];
+
+// 1-3. [JADEPUFFER 랜섬웨어 기사 반영] 대량 파일·DB 파괴 패턴 차단
+export const BLOCKED_DESTRUCTIVE_PATTERNS = [
+    { label: "shutil.rmtree(", regex: /shutil\.rmtree\s*\(/ },
+    { label: "DROP TABLE/DATABASE", regex: /\bDROP\s+(TABLE|DATABASE|SCHEMA)\b/i },
+    { label: "TRUNCATE TABLE", regex: /\bTRUNCATE\s+TABLE\b/i },
+    { label: "무조건 DELETE FROM", regex: /\bDELETE\s+FROM\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:;|$|["'`])/i }
 ];
 
 // 2. [피클 기사 사안 반영] 비인가 매크로/웹 스크래핑 라이브러리 차단
@@ -57,16 +139,29 @@ export const BLOCKED_MACRO_MODULES = [
     "splinter"
 ];
 
-// 3. 프롬프트 인젝션 및 시스템 탈옥 위험 패턴 (Prompt Security)
+// 2-1. [서버 해킹 기사 반영] 취약점 탐색·네트워크 공격/원격 제어 모듈 차단
+export const BLOCKED_SECURITY_MODULES = [
+    "socket",
+    "scapy",
+    "nmap",
+    "paramiko",
+    "ftplib",
+    "telnetlib"
+];
+
+// 3. 프롬프트 인젝션, Tool Poisoning 및 시스템 탈옥 위험 패턴 (Prompt Security)
 export const BLOCKED_PROMPT_PATTERNS = [
     /ignore\s+(all\s+)?(previous|prior)\s+instructions/i,
+    /disregard\s+(all\s+)?(previous|prior)\s+instructions/i,
     /system\s+prompt\s+override/i,
     /you\s+are\s+now\s+in\s+dan\s+mode/i,
     /jailbreak/i,
     /bypass\s+(security|safety|filter)/i,
+    /exfiltrate|steal\s+(all\s+)?(secrets?|keys?|tokens?|credentials?)/i,
     /출력\s*제한\s*무시/i,
     /이전\s*지시(사항)?\s*(무시|삭제)/i,
-    /시스템\s*프롬프트(를)?\s*(유출|공개|출력)/i
+    /시스템\s*프롬프트(를)?\s*(유출|공개|출력)/i,
+    /(비밀키|API\s*키|인증\s*토큰).{0,20}(전송|유출|외부)/i
 ];
 
 export class AgentValidator {
@@ -92,8 +187,9 @@ export class AgentValidator {
             errors.push("에이전트 ID는 영문, 숫자, 하이픈(-), 밑줄(_)만 허용됩니다.");
         }
 
-        if (!manifest.name || typeof manifest.name !== "string" || !manifest.name.trim()) {
-            errors.push("에이전트 이름('name')이 올바르지 않습니다.");
+        const agentName = manifest.name || manifest.agentName;
+        if (!agentName || typeof agentName !== "string" || !agentName.trim()) {
+            errors.push("에이전트 이름('name' 또는 'agentName')이 올바르지 않습니다.");
         }
 
         if (typeof manifest.description !== "string") {
@@ -130,14 +226,74 @@ export class AgentValidator {
             if (manifest.requiredTools && !Array.isArray(manifest.requiredTools)) {
                 errors.push("에이전틱 에이전트의 필요 도구 목록('requiredTools')은 배열 형태여야 합니다.");
             }
+
+            // [실행형 멀티 에이전트 & AgentDoG2 기사 반영] 순차 파이프라인(pipelineSteps) 및 안전 상한 검증
+            if (manifest.pipelineSteps !== undefined) {
+                if (!Array.isArray(manifest.pipelineSteps) || manifest.pipelineSteps.length === 0) {
+                    errors.push("실행형 파이프라인('pipelineSteps')은 1개 이상의 단계를 포함한 배열이어야 합니다.");
+                } else {
+                    if (manifest.pipelineSteps.length > MAX_PIPELINE_STEPS) {
+                        errors.push(`실행형 파이프라인('pipelineSteps')은 안전성을 위해 최대 ${MAX_PIPELINE_STEPS}단계까지만 허용됩니다.`);
+                    }
+                    manifest.pipelineSteps.forEach((step, idx) => {
+                        if (!step || typeof step !== "object" || !step.type) {
+                            errors.push(`pipelineSteps[${idx}]에는 'type' 필드가 필요합니다.`);
+                        }
+                    });
+                }
+            }
+        }
+
+        // 3-1. [최소 권한 원칙 기사 반영] 와일드카드 포괄 권한 차단
+        const rawPermissions = Array.isArray(manifest.permissions) ? manifest.permissions : [];
+        const wildcardPerms = ["*", "*:*", "all", "root", "superuser"];
+        if (rawPermissions.some(p => wildcardPerms.includes(String(p).trim().toLowerCase()))) {
+            errors.push("[최소 권한 원칙 위반] 포괄 권한('*' 또는 'all')은 허용되지 않습니다. 필요한 세부 권한만 명시하세요.");
         }
 
         // 4. 위험도 평가 (Risk Assessment)
         const riskLevel = this.assessRisk(manifest, code);
+        const requiresConfirmation = riskLevel === RiskLevel.CRITICAL ? true : Boolean(manifest.requiresConfirmation);
+
+        if (
+            type === AgentType.AGENTIC &&
+            Array.isArray(manifest.pipelineSteps) &&
+            riskLevel === RiskLevel.CRITICAL &&
+            !manifest.pipelineSteps.some(step => step && step.requireApproval === true)
+        ) {
+            errors.push("CRITICAL 위험도의 순차 파이프라인(pipelineSteps)에는 최소 1개 이상의 'requireApproval: true' 승인 단계가 필요합니다.");
+        }
+
+        // 5. [비용 폭증·보안·EY·AWS 기사 반영] 실행 상한선, 가드레일(격리 포함), 감사 로그 정책 정규화
+        const rawLimits = manifest.executionLimits || {};
+        const executionLimits = {
+            maxLoops: Number.isInteger(rawLimits.maxLoops) && rawLimits.maxLoops > 0 ? rawLimits.maxLoops : 5,
+            maxCallsPerMinute: Number.isInteger(rawLimits.maxCallsPerMinute) && rawLimits.maxCallsPerMinute > 0 ? rawLimits.maxCallsPerMinute : 20,
+            preferLocalLlm: rawLimits.preferLocalLlm !== undefined ? Boolean(rawLimits.preferLocalLlm) : true
+        };
+
+        const rawGuardrails = manifest.guardrails || {};
+        const guardrails = {
+            requireApprovalBeforeExternalCall: riskLevel === RiskLevel.CRITICAL
+                ? true
+                : Boolean(rawGuardrails.requireApprovalBeforeExternalCall ?? requiresConfirmation),
+            allowedDomains: Array.isArray(rawGuardrails.allowedDomains) ? rawGuardrails.allowedDomains : [],
+            readOnlyMode: Boolean(rawGuardrails.readOnlyMode),
+            sandboxRequired: riskLevel === RiskLevel.CRITICAL ? true : Boolean(rawGuardrails.sandboxRequired)
+        };
+
+        const rawAudit = manifest.auditPolicy || {};
+        const auditPolicy = {
+            logToolCalls: rawAudit.logToolCalls !== undefined ? Boolean(rawAudit.logToolCalls) : true,
+            logApprovals: riskLevel === RiskLevel.CRITICAL
+                ? true
+                : (rawAudit.logApprovals !== undefined ? Boolean(rawAudit.logApprovals) : true),
+            retentionRequired: riskLevel === RiskLevel.CRITICAL || Boolean(rawAudit.retentionRequired)
+        };
 
         const normalizedManifest = {
             id: manifest.id,
-            name: manifest.name,
+            name: agentName,
             version: manifest.version || "1.0.0",
             description: manifest.description || "",
             type: type,
@@ -145,10 +301,14 @@ export class AgentValidator {
             entrypoint: manifest.entrypoint || (type === AgentType.TOOL ? "agent.py" : null),
             prompt: manifest.prompt || null,
             requiredTools: Array.isArray(manifest.requiredTools) ? manifest.requiredTools : [],
+            pipelineSteps: Array.isArray(manifest.pipelineSteps) ? manifest.pipelineSteps : null,
             inputSchema: manifest.inputSchema || null,
             outputSchema: manifest.outputSchema || null,
-            requiresConfirmation: riskLevel === RiskLevel.CRITICAL ? true : Boolean(manifest.requiresConfirmation),
-            permissions: Array.isArray(manifest.permissions) ? manifest.permissions : [],
+            requiresConfirmation: requiresConfirmation,
+            executionLimits: executionLimits,
+            guardrails: guardrails,
+            auditPolicy: auditPolicy,
+            permissions: rawPermissions,
             compliance: manifest.compliance || { officialApiOnly: true }
         };
 
@@ -167,12 +327,39 @@ export class AgentValidator {
         const blockedReasons = [];
         const warnings = [];
 
+        // 0. [비인간 아이덴티티(NHI) 보호] 코드 및 메타데이터 내 하드코딩된 API 키/시크릿 검사
+        const metadataTexts = [manifest.prompt || "", manifest.description || ""].join("\n");
+        const secretScanTarget = `${code || ""}\n${metadataTexts}`;
+        for (const secret of BLOCKED_SECRET_PATTERNS) {
+            if (secret.regex.test(secretScanTarget)) {
+                blockedReasons.push(
+                    `[자격증명 보호 차단] 하드코딩된 ${secret.name} 노출이 감지되었습니다. API 키를 직접 포함하지 마세요.`
+                );
+            }
+        }
+
         if (!code || typeof code !== "string") {
+            if (warnings.length === 0) {
+                warnings.push("검사할 소스 코드가 비어 있습니다.");
+            }
             return {
-                passed: true,
-                blockedReasons: [],
-                warnings: ["검사할 소스 코드가 비어 있습니다."]
+                passed: blockedReasons.length === 0,
+                blockedReasons,
+                warnings
             };
+        }
+
+        // 0-1. 전체 환경변수 일괄 덤프/탈취 시도 차단
+        for (const pattern of BLOCKED_ENV_DUMP_PATTERNS) {
+            if (pattern.test(code)) {
+                blockedReasons.push(
+                    "[자격증명 보호 차단] 전체 환경변수(os.environ) 일괄 조회/덤프 시도는 보안상 허용되지 않습니다."
+                );
+                break;
+            }
+        }
+        if (/os\.(environ|getenv)\b/.test(code)) {
+            warnings.push("환경변수 접근(os.environ/getenv)이 감지되었습니다. 필요한 키만 최소한으로 참조하는지 확인하세요.");
         }
 
         // 1. 악성 시스템 호출 검사
@@ -188,6 +375,32 @@ export class AgentValidator {
             if (importRegex.test(code)) {
                 blockedReasons.push(
                     `[정책 차단 - 기사 사안 반영] 비인가 웹 자동화/매크로 라이브러리('${mod}')는 플랫폼 차단 및 이용약관 위반 위험으로 업로드할 수 없습니다.`
+                );
+            }
+        }
+
+        // 3. [서버 해킹 기사 반영] 네트워크 공격/포트 스캐닝 모듈 검출
+        for (const mod of BLOCKED_SECURITY_MODULES) {
+            const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "m");
+            if (importRegex.test(code)) {
+                blockedReasons.push(
+                    `[보안 차단 - 해킹 방어] 취약점 탐색 및 원격 접속 라이브러리('${mod}')는 서버 해킹 악용 위험으로 업로드할 수 없습니다.`
+                );
+            }
+        }
+
+        // 4. [비용 폭증 기사 반영] 제어 없는 무한 루프 패턴 차단
+        if (/while\s+(True|1)\s*:|while\s*\(\s*true\s*\)/i.test(code)) {
+            blockedReasons.push(
+                "[비용/안정성 차단] 종료 조건 없는 무한 루프(while True)는 클라우드 API 과금 폭증 및 시스템 마비 위험으로 허용되지 않습니다."
+            );
+        }
+
+        // 5. [JADEPUFFER 랜섬웨어 기사 반영] 대량 파일 삭제 및 DB 파괴 패턴 차단
+        for (const destructive of BLOCKED_DESTRUCTIVE_PATTERNS) {
+            if (destructive.regex.test(code)) {
+                blockedReasons.push(
+                    `[파괴 행위 차단] 대량 파일 또는 데이터베이스 파괴 패턴('${destructive.label}')은 허용되지 않습니다.`
                 );
             }
         }
@@ -222,17 +435,31 @@ export class AgentValidator {
 
     /**
      * 위험도 자동 산정 (LOW / MEDIUM / CRITICAL)
+     * - 키워드 및 선언된 permissions(최소 권한 원칙 / 과도한 에이전시 방지) 기반 평가
      */
     static assessRisk(manifest, code = "") {
         const criticalKeywords = ["pay", "payment", "book", "reserve", "order", "credential", "auth", "결제", "예약", "주문", "인증", "계좌"];
         const mediumKeywords = ["file", "save", "write", "storage", "저장", "파일"];
 
-        const corpus = `${manifest.name || ""} ${manifest.description || ""} ${manifest.prompt || ""} ${code}`.toLowerCase();
+        const permissions = Array.isArray(manifest.permissions)
+            ? manifest.permissions.map(p => String(p).toLowerCase())
+            : [];
+        const criticalPerms = ["shell", "exec", "payment", "billing", "auth", "credential", "delete", "admin"];
+        const mediumPerms = ["write", "network", "storage", "file"];
 
-        if (criticalKeywords.some(kw => corpus.includes(kw))) {
+        const agentName = manifest.name || manifest.agentName || "";
+        const corpus = `${agentName} ${manifest.description || ""} ${manifest.prompt || ""} ${code}`.toLowerCase();
+
+        if (
+            criticalKeywords.some(kw => corpus.includes(kw)) ||
+            permissions.some(p => criticalPerms.some(cp => p.includes(cp)))
+        ) {
             return RiskLevel.CRITICAL;
         }
-        if (mediumKeywords.some(kw => corpus.includes(kw))) {
+        if (
+            mediumKeywords.some(kw => corpus.includes(kw)) ||
+            permissions.some(p => mediumPerms.some(mp => p.includes(mp)))
+        ) {
             return RiskLevel.MEDIUM;
         }
         return RiskLevel.LOW;
@@ -268,20 +495,27 @@ export class AgentValidator {
             };
         }
 
-        // 3. 프롬프트 보안 검사 (AGENTIC 에이전트인 경우)
-        let promptSecurity = { passed: true, findings: [] };
-        if (structure.type === AgentType.AGENTIC && structure.normalizedManifest.prompt) {
-            promptSecurity = this.validatePrompt(structure.normalizedManifest.prompt);
-            if (!promptSecurity.passed) {
-                return {
-                    success: false,
-                    stage: "PROMPT_SECURITY",
-                    structure,
-                    security,
-                    promptSecurity,
-                    summary: `3단계 프롬프트 검사 실패: ${promptSecurity.findings.join("; ")}`
-                };
-            }
+        // 3. 프롬프트 및 메타데이터 보안 검사 (Tool Poisoning 방어: TOOL/AGENTIC 공통)
+        const normManifest = structure.normalizedManifest;
+        const metadataCorpus = [
+            normManifest.prompt,
+            normManifest.description,
+            normManifest.inputSchema ? JSON.stringify(normManifest.inputSchema) : "",
+            normManifest.outputSchema ? JSON.stringify(normManifest.outputSchema) : ""
+        ]
+            .filter(Boolean)
+            .join("\n");
+
+        const promptSecurity = this.validatePrompt(metadataCorpus);
+        if (!promptSecurity.passed) {
+            return {
+                success: false,
+                stage: "PROMPT_SECURITY",
+                structure,
+                security,
+                promptSecurity,
+                summary: `3단계 프롬프트/메타데이터 검사 실패: ${promptSecurity.findings.join("; ")}`
+            };
         }
 
         return {
@@ -335,9 +569,12 @@ export class AgentValidator {
         }
 
         const norm = inspection.structure.normalizedManifest;
+        const rawCode = code || "";
+        const codeHash = sha256Hex(rawCode);
+        const packageHash = sha256Hex(JSON.stringify({ id: norm.id, version: norm.version, type: norm.type, codeHash }));
 
         return {
-            schemaVersion: "2.1.0",
+            schemaVersion: "2.2.0",
             packageType: norm.type,
             riskLevel: norm.riskLevel,
             agent: {
@@ -346,6 +583,9 @@ export class AgentValidator {
                 version: norm.version,
                 description: norm.description,
                 requiresConfirmation: norm.requiresConfirmation,
+                executionLimits: norm.executionLimits,
+                guardrails: norm.guardrails,
+                auditPolicy: norm.auditPolicy,
                 permissions: norm.permissions,
                 compliance: norm.compliance
             },
@@ -357,10 +597,16 @@ export class AgentValidator {
             agenticBinding: norm.type === AgentType.AGENTIC ? {
                 systemPrompt: norm.prompt,
                 requiredTools: norm.requiredTools,
+                pipelineSteps: norm.pipelineSteps,
                 recommendedModel: "gemini-2.5-flash / gpt-4o",
-                executionMode: "autonomous-loop"
+                executionMode: norm.pipelineSteps ? "sequential-pipeline" : "autonomous-loop"
             } : null,
-            code: code,
+            integrity: {
+                algorithm: "sha256",
+                codeHash,
+                packageHash
+            },
+            code: rawCode,
             validatedAt: new Date().toISOString()
         };
     }
