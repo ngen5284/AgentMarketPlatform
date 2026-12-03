@@ -1,0 +1,39 @@
+name: Agent Validator CI (Part 3)
+
+on:
+  push:
+    branches: [ main ]
+  pull_request:
+    branches: [ main ]
+
+jobs:
+  validate-part3:
+    name: 3단계 검증 엔진 · 크로스 파트 일관성 · 벤치마크 CI
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Node.js 20
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+
+      - name: Set up Python 3.11
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Run Part 3 unit tests
+        run: node agent-validator/test.js
+
+      - name: Run cross-part consistency checks
+        run: node agent-validator/check-all.js
+
+      - name: Run quantitative security & latency benchmark
+        run: node agent-validator/benchmark.js
+
+      - name: Verify Python connector security parity
+        run: |
+          python -c "from connector.security import verify_package_security; assert all(verify_package_security(f'agents/{a}')['success'] for a in ['text_analyzer', 'paper_summarizer', 'policy_risk_analyzer', 'demo_agent', 'refresh_test'])"

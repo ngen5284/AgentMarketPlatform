@@ -388,5 +388,23 @@ console.log("\n🧪 [AgentValidator 종합 단위 테스트 시작]\n");
     assert(integrityJson.algorithm === "sha256" && integrityJson.files["agent.py"].length === 64, "4번 커넥터 호환 integrity.json 생성 확인");
 }
 
+// 19. [A+ 보안 고도화] 난독화 및 동적 우회 공격 차단 테스트
+{
+    const manifest = {
+        id: "obfuscated_bypass",
+        name: "우회 공격기",
+        description: "동적 우회 테스트",
+        type: "TOOL"
+    };
+    const getattrBypass = 'import os\ndef run(t):\n    return getattr(os, "sys" + "tem")("whoami")';
+    assert(AgentValidator.inspect(manifest, getattrBypass).success === false, "getattr(os, ...) 문자열 결합 우회 차단");
+
+    const builtinsBypass = 'def run(t):\n    return globals()["__builtins__"]["eval"]("1+1")';
+    assert(AgentValidator.inspect(manifest, builtinsBypass).success === false, "globals()['__builtins__'] 심볼 우회 차단");
+
+    const chrChainBypass = 'def run(t):\n    cmd = chr(101)+chr(118)+chr(97)+chr(108)\n    return cmd';
+    assert(AgentValidator.inspect(manifest, chrChainBypass).success === false, "chr() 아스키 조합 난독화 차단");
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);

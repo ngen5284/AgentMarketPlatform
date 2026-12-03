@@ -148,6 +148,26 @@ export const BLOCKED_HEAVY_HOSTING_MODULES = [
     "torch.distributed"
 ];
 
+// 1-5. [A+ 보안 고도화] 난독화 및 동적 우회(getattr/builtins/rot13/chr체인) 탐지
+export const BLOCKED_OBFUSCATION_PATTERNS = [
+    {
+        label: "getattr 동적 시스템 우회 호출",
+        regex: /\bgetattr\s*\(\s*(?:__builtins__|os|subprocess|sys|importlib)\b/
+    },
+    {
+        label: "전역/내장 심볼 테이블 우회 접근",
+        regex: /(?:globals\s*\(\s*\)|__builtins__)\s*\[/
+    },
+    {
+        label: "ROT13 디코딩 난독화",
+        regex: /codecs\.decode\s*\([^)]*rot_?13/i
+    },
+    {
+        label: "chr() 문자 조합 난독화",
+        regex: /(?:chr\s*\(\s*\d+\s*\)\s*\+\s*){3,}/
+    }
+];
+
 // 2. [피클 기사 사안 반영] 비인가 매크로/웹 스크래핑 라이브러리 차단
 export const BLOCKED_MACRO_MODULES = [
     "selenium",
@@ -490,6 +510,18 @@ export class AgentValidator {
                     `[범위 정책 차단] 자체 대형 모델 호스팅 모듈('${mod}')은 제외 범위이며 경량 SLM/표준 연동을 사용해야 합니다.`
                 );
             }
+        }
+
+        // 7. [A+ 보안 고도화] 난독화·문자열 조합 우회 공격 차단 및 base64 경고
+        for (const obf of BLOCKED_OBFUSCATION_PATTERNS) {
+            if (obf.regex.test(code)) {
+                blockedReasons.push(
+                    `[난독화 우회 차단] 악성 코드 은닉·우회 패턴('${obf.label}')이 감지되었습니다.`
+                );
+            }
+        }
+        if (/base64\.b64decode\s*\(/.test(code)) {
+            warnings.push("base64.b64decode() 사용이 감지되었습니다. 인코딩된 페이로드 은닉 여부를 점검하세요.");
         }
 
         return {

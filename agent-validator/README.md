@@ -37,7 +37,7 @@ flowchart TD
   * **단순 순차 파이프라인 제어**: 복잡한 조건 분기/반복(`branch`, `loop`) 차단, 순차 단계(`agent`, `tool`, `llm`, `approval`) 최대 10단계 제한 및 다단계/`CRITICAL` 시 `requireApproval: true` 필수화
   * **실행 정책 정규화**: `executionLimits`, `guardrails`(`sandboxRequired`), `auditPolicy`, `monitoringPolicy`(실행시간·리소스·토큰 추적), `cachePolicy`(로컬 캐시·오프라인 지원) 자동 부여
 * **2단계 코드 보안 (Security - 피클 사태·해킹·비용 폭증·랜섬웨어 방어)**:
-  * 시스템 파괴·동적 우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 차단
+  * 시스템 파괴·동적 우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 및 난독화 우회(`getattr(os,...)`, `globals()['__builtins__']`, `chr()` 조합, `rot13`) 차단
   * **비인가 매크로/스크래핑 라이브러리(`selenium`, `playwright`, `pyautogui` 등) 마켓 등록 차단**
   * **취약점 스캐닝·원격 제어 모듈(`socket`, `scapy`, `nmap`, `paramiko` 등) 및 자체 모델 서빙(`vllm`, `deepspeed`) 차단**
   * **무한 루프(`while True`) 및 대량 파괴 코드(`shutil.rmtree`, `DROP TABLE` 등) 차단**
@@ -59,19 +59,22 @@ flowchart TD
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (18개 시나리오)
+# 1. 종합 단위 테스트 실행 (19개 시나리오 · 58건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (agents/ 전체 + 백엔드 DTO + Python 보안 룰 동기화)
 node agent-validator/check-all.js
 
-# 3. 로컬 에이전트 패키지 즉시 검증 및 변환 CLI
+# 3. 정량적 보안·성능 벤치마크 실행 (OWASP 매핑 · 탐지율/오탐률 · 평균 ms 측정)
+node agent-validator/benchmark.js
+
+# 4. 로컬 에이전트 패키지 즉시 검증 및 변환 CLI
 node agent-validator/cli.js agents/text_analyzer
 node agent-validator/cli.js agents/paper_summarizer --package
 node agent-validator/cli.js agents/paper_summarizer --backend-dto
 node agent-validator/cli.js agents/paper_summarizer --write-integrity
 
-# 4. 브라우저 실시간 시연 콘솔 열기 (로컬 HTTP 서버 기준)
+# 5. 브라우저 실시간 시연 콘솔 열기 (로컬 HTTP 서버 기준)
 python -m http.server 5500
 # 접속: http://localhost:5500/agent-validator/demo.html
 ```

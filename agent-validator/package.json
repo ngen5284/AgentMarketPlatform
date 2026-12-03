@@ -10,7 +10,8 @@
   "scripts": {
     "test": "node test.js",
     "validate": "node cli.js",
-    "check:all": "node check-all.js"
+    "check:all": "node check-all.js",
+    "benchmark": "node benchmark.js"
   },
   "keywords": [
     "ai-agent",

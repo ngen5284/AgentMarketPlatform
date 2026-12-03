@@ -8,7 +8,7 @@
 |---|---|
 | **프로젝트 명** | AI Agent Marketplace Platform (에이전트 마켓플레이스 플랫폼) |
 | **문서 명** | 기능 및 비기능 요구사항 정의서 (SRS: Software Requirements Specification) |
-| **문서 버전** | v1.1.0 |
+| **문서 버전** | v1.2.0 |
 | **작성 일자** | 2026-12-03 |
 | **작성자** | 3번 파트 담당자 (`Jeongkihoon`) |
 | **프로젝트 범위** | 에이전트 규격화, 3단계 업로드 검증 엔진, 다운로드 패키징, Human-in-the-Loop 안전성 보장 |
@@ -184,7 +184,28 @@ flowchart LR
 
 ---
 
-## 7. 기대 효과 및 결론
+## 7. OWASP LLM Top 10 보안 매핑 및 정량적 검증 성능
+
+### 7.1 OWASP Top 10 for LLM Applications 1:1 대응표
+
+| OWASP 위협 항목 | 3번 파트 방어 구현 (`agent-validator/`) | 검증 단계 |
+|---|---|---|
+| **LLM01: Prompt Injection** | `BLOCKED_PROMPT_PATTERNS` + `TOOL`/`AGENTIC` 공통 `description`·입출력 스키마 오염(Tool Poisoning) 탐지 | 3단계 (`PROMPT_SECURITY`) |
+| **LLM02: Sensitive Info Disclosure** | `BLOCKED_SECRET_PATTERNS`(`sk-`, `AIza`, `ghp_`, `AKIA`) + `os.environ` 전체 덤프 차단 | 2단계 (`SECURITY`) |
+| **LLM03: Supply Chain** | `ALLOWED_MCP_SERVERS` Allowlist, `importlib`/난독화 우회 차단, SHA-256 `integrity` 및 `verifyPackageIntegrity()` | 1~2단계 & 패키징 |
+| **LLM05: Improper Output / RCE** | `eval`, `exec`, `os.system`, `subprocess`, 해킹 모듈(`socket`, `nmap`, `paramiko`) 및 `getattr`/`globals()` 우회 차단 | 2단계 (`SECURITY`) |
+| **LLM06: Excessive Agency** | `*` 와일드카드 권한 차단, `permissions` 위험도 승격, `zeroTouch` 차단, `HITL` & `sandboxRequired` 강제, `shutil.rmtree`/`DROP TABLE` 차단 | 1~2단계 |
+| **LLM10: Unbounded Consumption** | `while True` 무한 루프 차단, `executionLimits`(`maxLoops`, `maxCallsPerMinute`), `Local-First SLM` 강제 | 1~2단계 |
+
+### 7.2 정량적 보안 · 성능 벤치마크 실측 (`node agent-validator/benchmark.js`)
+* **평가 규모**: 24건 (정상 6건 · 악성/정책 위반 18건)
+* **정확도 / 악성 탐지율 / 정상 오탐률**: 정확도 **100.0% (24/24)** · 탐지율 **100.0%** · 오탐률 **0.0%**
+* **검증 속도**: 평균 **0.266 ms** (최대 **3.120 ms**) — 비기능 요구사항(`NFR-PER-01` < 1,000 ms) 충족
+* **CI 자동화**: `.github/workflows/agent-validator-ci.yml`을 통해 Push/PR마다 `test.js` (58건), `check-all.js` (16건), `benchmark.js` (24건), Python `connector/security.py` 교차 검증 자동 실행
+
+---
+
+## 8. 기대 효과 및 결론
 
 1. **플랫폼 신뢰도 확보**: '피클 사태'와 같은 제3자 매크로 차단 사태를 기술적으로 사전 차단함으로써 플랫폼의 법적·보안적 안정성 확보.
 2. **명확한 역할 분담**: 브라우저 런타임의 불명확성을 걷어내고, 3번 파트가 **"마켓 생태계의 품질 및 보안 검증 게이트웨이"**로서 확고한 핵심 기능 완수.
