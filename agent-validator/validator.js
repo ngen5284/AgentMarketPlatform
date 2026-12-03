@@ -74,6 +74,20 @@ function sha256Hex(message) {
 }
 
 export const MAX_PIPELINE_STEPS = 10;
+export const ALLOWED_PIPELINE_STEP_TYPES = ["agent", "tool", "llm", "approval"];
+
+// [검증된 MCP Allowlist] 캡스톤 범위 내 사전 승인된 표준 MCP 도구/서버 목록
+export const ALLOWED_MCP_SERVERS = [
+    "text_analyzer",
+    "calculator",
+    "demo_agent",
+    "refresh_test",
+    "policy_risk_analyzer",
+    "file_reader",
+    "google_calendar",
+    "notion",
+    "paper_summarizer"
+];
 
 export const AgentType = {
     TOOL: "TOOL",         // LLM이 호출하는 단일 기능/함수형 도구
@@ -125,6 +139,13 @@ export const BLOCKED_DESTRUCTIVE_PATTERNS = [
     { label: "DROP TABLE/DATABASE", regex: /\bDROP\s+(TABLE|DATABASE|SCHEMA)\b/i },
     { label: "TRUNCATE TABLE", regex: /\bTRUNCATE\s+TABLE\b/i },
     { label: "무조건 DELETE FROM", regex: /\bDELETE\s+FROM\s+[A-Za-z_][A-Za-z0-9_]*\s*(?:;|$|["'`])/i }
+];
+
+// 1-4. [Drop & Avoid 반영] 자체 대형 모델 직접 호스팅/분산 서빙 프레임워크 제외
+export const BLOCKED_HEAVY_HOSTING_MODULES = [
+    "vllm",
+    "deepspeed",
+    "torch.distributed"
 ];
 
 // 2. [피클 기사 사안 반영] 비인가 매크로/웹 스크래핑 라이브러리 차단
@@ -227,7 +248,7 @@ export class AgentValidator {
                 errors.push("에이전틱 에이전트의 필요 도구 목록('requiredTools')은 배열 형태여야 합니다.");
             }
 
-            // [실행형 멀티 에이전트 & AgentDoG2 기사 반영] 순차 파이프라인(pipelineSteps) 및 안전 상한 검증
+            // [실행형 멀티 에이전트 & AgentDoG2 기사 & 단순 파이프라인 원칙 반영]
             if (manifest.pipelineSteps !== undefined) {
                 if (!Array.isArray(manifest.pipelineSteps) || manifest.pipelineSteps.length === 0) {
                     errors.push("실행형 파이프라인('pipelineSteps')은 1개 이상의 단계를 포함한 배열이어야 합니다.");
@@ -238,10 +259,22 @@ export class AgentValidator {
                     manifest.pipelineSteps.forEach((step, idx) => {
                         if (!step || typeof step !== "object" || !step.type) {
                             errors.push(`pipelineSteps[${idx}]에는 'type' 필드가 필요합니다.`);
+                        } else if (!ALLOWED_PIPELINE_STEP_TYPES.includes(String(step.type).toLowerCase())) {
+                            errors.push(
+                                `pipelineSteps[${idx}]의 타입('${step.type}')은 허용되지 않습니다. 복잡한 조건 분기·반복 대신 순차 단계(${ALLOWED_PIPELINE_STEP_TYPES.join(", ")})만 지원합니다.`
+                            );
                         }
                     });
                 }
             }
+        }
+
+        // 3-0. [Drop & Avoid 반영] 완전 무인(Zero-Touch) 자동화 및 자체 대형 모델 호스팅 제외
+        if (manifest.zeroTouch === true || manifest.unattendedExecution === true) {
+            errors.push("[안전 정책 위반] 인간의 개입 없는 완전 무인(Zero-Touch) 자동화 모드는 허용되지 않습니다.");
+        }
+        if (manifest.selfHostLargeModel === true) {
+            errors.push("[범위 정책 위반] 자체 대형 모델 직접 호스팅은 지원하지 않으며 로컬 SLM 또는 선택적 API 연동을 사용해야 합니다.");
         }
 
         // 3-1. [최소 권한 원칙 기사 반영] 와일드카드 포괄 권한 차단
@@ -251,44 +284,83 @@ export class AgentValidator {
             errors.push("[최소 권한 원칙 위반] 포괄 권한('*' 또는 'all')은 허용되지 않습니다. 필요한 세부 권한만 명시하세요.");
         }
 
-        // 4. 위험도 평가 (Risk Assessment)
+        // 3-2. [검증된 MCP Allowlist 반영] 임의 외부 MCP 서버 연결 차단
+        const rawMcpServers = Array.isArray(manifest.mcpServers) ? manifest.mcpServers : [];
+        for (const serverName of rawMcpServers) {
+            const normalizedServer = String(serverName).trim();
+            if (!ALLOWED_MCP_SERVERS.includes(normalizedServer)) {
+                errors.push(
+                    `[MCP Allowlist 차단] 사전 승인되지 않은 외부 MCP 서버('${normalizedServer}')는 연결할 수 없습니다.`
+                );
+            }
+        }
+
+        // 4. 위험도 평가 (Risk Assessment) & HITL 강제
         const riskLevel = this.assessRisk(manifest, code);
-        const requiresConfirmation = riskLevel === RiskLevel.CRITICAL ? true : Boolean(manifest.requiresConfirmation);
+        const hasExternalTools = Array.isArray(manifest.requiredTools) && manifest.requiredTools.length > 0;
+        const hasMultiStepPipeline = Array.isArray(manifest.pipelineSteps) && manifest.pipelineSteps.length >= 2;
+        const requiresConfirmation =
+            riskLevel === RiskLevel.CRITICAL ||
+            riskLevel === RiskLevel.MEDIUM ||
+            (type === AgentType.AGENTIC && (hasExternalTools || hasMultiStepPipeline))
+                ? true
+                : Boolean(manifest.requiresConfirmation);
 
         if (
             type === AgentType.AGENTIC &&
             Array.isArray(manifest.pipelineSteps) &&
-            riskLevel === RiskLevel.CRITICAL &&
+            (riskLevel === RiskLevel.CRITICAL || manifest.pipelineSteps.length >= 2) &&
             !manifest.pipelineSteps.some(step => step && step.requireApproval === true)
         ) {
-            errors.push("CRITICAL 위험도의 순차 파이프라인(pipelineSteps)에는 최소 1개 이상의 'requireApproval: true' 승인 단계가 필요합니다.");
+            errors.push("다단계 또는 CRITICAL 순차 파이프라인(pipelineSteps)에는 최소 1개 이상의 'requireApproval: true' 인간 승인 단계가 필요합니다.");
         }
 
-        // 5. [비용 폭증·보안·EY·AWS 기사 반영] 실행 상한선, 가드레일(격리 포함), 감사 로그 정책 정규화
+        // 5. [Local-First SLM·실시간 모니터링·가드레일 반영] 실행 상한선, 가드레일, 모니터링/캐시 정책 정규화
         const rawLimits = manifest.executionLimits || {};
+        if (rawLimits.preferLocalLlm === false && rawLimits.allowCloudFallback !== true) {
+            errors.push("[Local-First 원칙 위반] 로컬 경량 모델(SLM) 우선 실행을 끄려면 선택적 클라우드 폴백(allowCloudFallback: true)을 명시해야 합니다.");
+        }
         const executionLimits = {
             maxLoops: Number.isInteger(rawLimits.maxLoops) && rawLimits.maxLoops > 0 ? rawLimits.maxLoops : 5,
             maxCallsPerMinute: Number.isInteger(rawLimits.maxCallsPerMinute) && rawLimits.maxCallsPerMinute > 0 ? rawLimits.maxCallsPerMinute : 20,
-            preferLocalLlm: rawLimits.preferLocalLlm !== undefined ? Boolean(rawLimits.preferLocalLlm) : true
+            preferLocalLlm: rawLimits.preferLocalLlm !== undefined ? Boolean(rawLimits.preferLocalLlm) : true,
+            allowCloudFallback: Boolean(rawLimits.allowCloudFallback)
         };
 
         const rawGuardrails = manifest.guardrails || {};
+        const allowedDomains = Array.isArray(rawGuardrails.allowedDomains) ? rawGuardrails.allowedDomains : [];
+        if (allowedDomains.some(d => ["*", "*.*"].includes(String(d).trim()))) {
+            errors.push("[최소 권한 원칙 위반] guardrails.allowedDomains에 포괄 와일드카드('*')는 허용되지 않습니다.");
+        }
         const guardrails = {
-            requireApprovalBeforeExternalCall: riskLevel === RiskLevel.CRITICAL
+            requireApprovalBeforeExternalCall: (riskLevel === RiskLevel.CRITICAL || hasExternalTools)
                 ? true
                 : Boolean(rawGuardrails.requireApprovalBeforeExternalCall ?? requiresConfirmation),
-            allowedDomains: Array.isArray(rawGuardrails.allowedDomains) ? rawGuardrails.allowedDomains : [],
+            allowedDomains,
             readOnlyMode: Boolean(rawGuardrails.readOnlyMode),
-            sandboxRequired: riskLevel === RiskLevel.CRITICAL ? true : Boolean(rawGuardrails.sandboxRequired)
+            sandboxRequired: (riskLevel !== RiskLevel.LOW || Boolean(code && code.trim()))
+                ? true
+                : Boolean(rawGuardrails.sandboxRequired)
         };
 
         const rawAudit = manifest.auditPolicy || {};
         const auditPolicy = {
             logToolCalls: rawAudit.logToolCalls !== undefined ? Boolean(rawAudit.logToolCalls) : true,
-            logApprovals: riskLevel === RiskLevel.CRITICAL
+            logApprovals: (riskLevel === RiskLevel.CRITICAL || requiresConfirmation)
                 ? true
                 : (rawAudit.logApprovals !== undefined ? Boolean(rawAudit.logApprovals) : true),
             retentionRequired: riskLevel === RiskLevel.CRITICAL || Boolean(rawAudit.retentionRequired)
+        };
+
+        const monitoringPolicy = {
+            trackExecutionTimeMs: true,
+            trackResourceUsage: true,
+            trackTokenUsage: true
+        };
+
+        const cachePolicy = {
+            localCachePreferred: true,
+            offlineCapable: type === AgentType.TOOL || executionLimits.preferLocalLlm
         };
 
         const normalizedManifest = {
@@ -300,7 +372,9 @@ export class AgentValidator {
             riskLevel: riskLevel,
             entrypoint: manifest.entrypoint || (type === AgentType.TOOL ? "agent.py" : null),
             prompt: manifest.prompt || null,
+            modelRecommendation: manifest.modelRecommendation || null,
             requiredTools: Array.isArray(manifest.requiredTools) ? manifest.requiredTools : [],
+            mcpServers: rawMcpServers,
             pipelineSteps: Array.isArray(manifest.pipelineSteps) ? manifest.pipelineSteps : null,
             inputSchema: manifest.inputSchema || null,
             outputSchema: manifest.outputSchema || null,
@@ -308,6 +382,8 @@ export class AgentValidator {
             executionLimits: executionLimits,
             guardrails: guardrails,
             auditPolicy: auditPolicy,
+            monitoringPolicy: monitoringPolicy,
+            cachePolicy: cachePolicy,
             permissions: rawPermissions,
             compliance: manifest.compliance || { officialApiOnly: true }
         };
@@ -401,6 +477,17 @@ export class AgentValidator {
             if (destructive.regex.test(code)) {
                 blockedReasons.push(
                     `[파괴 행위 차단] 대량 파일 또는 데이터베이스 파괴 패턴('${destructive.label}')은 허용되지 않습니다.`
+                );
+            }
+        }
+
+        // 6. [Drop & Avoid 반영] 자체 대형 모델 호스팅/분산 서빙 프레임워크 차단
+        for (const mod of BLOCKED_HEAVY_HOSTING_MODULES) {
+            const escaped = mod.replace(".", "\\.");
+            const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${escaped}|from\\s+${escaped}\\b)`, "m");
+            if (importRegex.test(code)) {
+                blockedReasons.push(
+                    `[범위 정책 차단] 자체 대형 모델 호스팅 모듈('${mod}')은 제외 범위이며 경량 SLM/표준 연동을 사용해야 합니다.`
                 );
             }
         }
@@ -572,6 +659,9 @@ export class AgentValidator {
         const rawCode = code || "";
         const codeHash = sha256Hex(rawCode);
         const packageHash = sha256Hex(JSON.stringify({ id: norm.id, version: norm.version, type: norm.type, codeHash }));
+        const defaultModel = norm.executionLimits.preferLocalLlm
+            ? "local-slm (Qwen-2.5-3B / Llama-3.2-3B)"
+            : "cloud-api (optional fallback)";
 
         return {
             schemaVersion: "2.2.0",
@@ -586,6 +676,8 @@ export class AgentValidator {
                 executionLimits: norm.executionLimits,
                 guardrails: norm.guardrails,
                 auditPolicy: norm.auditPolicy,
+                monitoringPolicy: norm.monitoringPolicy,
+                cachePolicy: norm.cachePolicy,
                 permissions: norm.permissions,
                 compliance: norm.compliance
             },
@@ -597,8 +689,9 @@ export class AgentValidator {
             agenticBinding: norm.type === AgentType.AGENTIC ? {
                 systemPrompt: norm.prompt,
                 requiredTools: norm.requiredTools,
+                mcpServers: norm.mcpServers,
                 pipelineSteps: norm.pipelineSteps,
-                recommendedModel: "gemini-2.5-flash / gpt-4o",
+                recommendedModel: norm.modelRecommendation || defaultModel,
                 executionMode: norm.pipelineSteps ? "sequential-pipeline" : "autonomous-loop"
             } : null,
             integrity: {
@@ -609,5 +702,28 @@ export class AgentValidator {
             code: rawCode,
             validatedAt: new Date().toISOString()
         };
+    }
+
+    /**
+     * [무결성 검증] 다운로드된 표준 패키지(agent.json)의 해시 변조 여부 검사
+     */
+    static verifyPackageIntegrity(pkg) {
+        if (!pkg || typeof pkg !== "object" || !pkg.integrity || !pkg.agent) {
+            return { valid: false, reason: "패키지 구조 또는 integrity 메타데이터가 누락되었습니다." };
+        }
+        const expectedCodeHash = sha256Hex(pkg.code || "");
+        if (pkg.integrity.codeHash !== expectedCodeHash) {
+            return { valid: false, reason: "코드 무결성 해시(codeHash)가 일치하지 않습니다. 변조 위험이 있습니다." };
+        }
+        const expectedPkgHash = sha256Hex(JSON.stringify({
+            id: pkg.agent.id,
+            version: pkg.agent.version,
+            type: pkg.packageType,
+            codeHash: expectedCodeHash
+        }));
+        if (pkg.integrity.packageHash !== expectedPkgHash) {
+            return { valid: false, reason: "패키지 무결성 해시(packageHash)가 일치하지 않습니다." };
+        }
+        return { valid: true, reason: "SHA-256 무결성 검증 통과" };
     }
 }

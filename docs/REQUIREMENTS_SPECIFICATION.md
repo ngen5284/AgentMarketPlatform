@@ -71,8 +71,8 @@ flowchart LR
 | 요구사항 ID | 기능 명칭 | 중요도 | 상세 기능 설명 | 인수 조건 (Acceptance Criteria) |
 |:---:|---|:---:|---|---|
 | **FR-3-01** | 에이전트 유형 분류 체계 | **필수(High)** | • 에이전트를 `TOOL`(도구형)과 `AGENTIC`(자율형)으로 명확히 구분<br>• `TOOL`: `entrypoint`, `inputSchema`, `outputSchema` 명세<br>• `AGENTIC`: `prompt`, `requiredTools`, `modelRecommendation` 명세 | `manifest.json` 파싱 시 `type`에 따라 필수 필드 누락 여부를 정확히 판별해야 함 |
-| **FR-3-02** | 1단계: 구조·권한·파이프라인 검증 | **필수(High)** | • `manifest.json`/`agent.json` 및 `name`/`agentName` 호환 파싱<br>• ID 명명규칙(`^[A-Za-z0-9_-]+$`) 및 JSON Schema 적합성 검사<br>• 와일드카드 권한(`*`, `all`) 차단 및 `pipelineSteps` 최대 10단계 상한 검사 | 규격 위반, 포괄 권한, 안전 상한 초과 시 1단계에서 명확한 사유와 함께 반려 |
-| **FR-3-03** | 2단계: 코드·비용·자격증명 보안 검증 | **필수(High)** | • 시스템 파괴·우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 차단<br>• **비인가 매크로(`selenium`, `playwright` 등) 및 해킹·원격제어 모듈(`socket`, `nmap`, `paramiko` 등) 차단**<br>• 무한 루프(`while True`), 파괴 패턴(`shutil.rmtree`, `DROP TABLE`), API 키 하드코딩/`os.environ` 덤프 차단 | 차단 패턴 감지 시 `SECURITY` 단계에서 차단 사유를 명시하고 등록 거부 |
+| **FR-3-02** | 1단계: 구조·권한·Allowlist 검증 | **필수(High)** | • `manifest.json`/`agent.json` 및 `name`/`agentName` 호환 파싱<br>• 와일드카드(`*`) 권한, `zeroTouch` 무인 실행, `selfHostLargeModel` 차단<br>• 사전 승인 MCP Allowlist(`notion`, `google_calendar`, `paper_summarizer` 등) 및 순차 파이프라인(최대 10단계, 조건분기 제외) 검사 | 규격 위반, 포괄 권한, 비인가 MCP, 무인/분기 모드 시 1단계에서 반려 |
+| **FR-3-03** | 2단계: 코드·비용·자격증명 보안 검증 | **필수(High)** | • 시스템 파괴·우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 차단<br>• **비인가 매크로(`selenium`, `playwright` 등), 해킹 모듈(`socket`, `nmap`, `paramiko` 등), 자체 대형 모델 서빙(`vllm`, `deepspeed`) 차단**<br>• 무한 루프(`while True`), 파괴 패턴(`shutil.rmtree`, `DROP TABLE`), API 키 하드코딩/`os.environ` 덤프 차단 | 차단 패턴 감지 시 `SECURITY` 단계에서 차단 사유를 명시하고 등록 거부 |
 | **FR-3-04** | 3단계: 프롬프트 및 Tool Poisoning 방어 | **필수(High)** | • `AGENTIC`의 `prompt`뿐 아니라 `TOOL`/`AGENTIC` 공통으로 `description`, 입출력 스키마 내 탈옥·지시 무시·기밀 유출 유도 문구 탐지 | 탈옥/기밀 유출/도구 설명 오염 감지 시 `PROMPT_SECURITY` 단계에서 반려 |
 | **FR-3-05** | 위험도 자동 산정, HITL 및 가드레일 강제 | **필수(High)** | • 텍스트 및 선언된 `permissions` 분석을 통해 `LOW`, `MEDIUM`, `CRITICAL` 자동 분류<br>• `CRITICAL` 판정 시 `requiresConfirmation`, `guardrails.sandboxRequired`, `auditPolicy.logApprovals` 자동 강제 | 고위험 키워드·권한 감지 시 HITL 승인, 격리 플래그, 감사 로그 정책이 자동 활성화되어야 함 |
 | **FR-3-06** | 의존성 번들러 (Dependency Bundler) | **보통(Med)** | • `AGENTIC` 에이전트가 요구하는 `requiredTools` 목록의 도구들을 탐색하여 하나의 묶음 패키지(Bundle)로 생성 | 요구 도구 누락 여부(`missingTools`)를 판별하고 완전한 번들(`isComplete: true`) 생성 |
@@ -139,7 +139,8 @@ flowchart LR
     "executionLimits": {
       "maxLoops": 5,
       "maxCallsPerMinute": 20,
-      "preferLocalLlm": true
+      "preferLocalLlm": true,
+      "allowCloudFallback": false
     },
     "guardrails": {
       "requireApprovalBeforeExternalCall": true,
@@ -152,13 +153,23 @@ flowchart LR
       "logApprovals": true,
       "retentionRequired": true
     },
+    "monitoringPolicy": {
+      "trackExecutionTimeMs": true,
+      "trackResourceUsage": true,
+      "trackTokenUsage": true
+    },
+    "cachePolicy": {
+      "localCachePreferred": true,
+      "offlineCapable": true
+    },
     "permissions": ["network:api"]
   },
   "agenticBinding": {
     "systemPrompt": "당신은 플랫폼 정책 분석 전문 AI입니다.",
     "requiredTools": ["text_analyzer"],
+    "mcpServers": [],
     "pipelineSteps": null,
-    "recommendedModel": "gemini-2.5-flash / gpt-4o",
+    "recommendedModel": "local-slm (Qwen-2.5-3B / Llama-3.2-3B)",
     "executionMode": "autonomous-loop"
   },
   "integrity": {

@@ -292,5 +292,82 @@ console.log("\n🧪 [AgentValidator 종합 단위 테스트 시작]\n");
     assert(resNoApproval.success === false && resNoApproval.stage === "STRUCTURE", "CRITICAL 파이프라인 내 승인 단계(requireApproval) 누락 시 차단");
 }
 
+// 16. [Keep & Drop 가이드 반영] Zero-Touch 차단, Local-First SLM 기본값, Cloud-Only 차단 테스트
+{
+    const zeroTouchRes = AgentValidator.inspect({
+        id: "unattended_bot",
+        name: "완전 무인 봇",
+        description: "무인 자동 실행",
+        type: "AGENTIC",
+        prompt: "알아서 끝까지 다 처리",
+        zeroTouch: true
+    }, "");
+    assert(zeroTouchRes.success === false && zeroTouchRes.stage === "STRUCTURE", "완전 무인(Zero-Touch) 자동화 모드 1단계 차단");
+
+    const cloudOnlyRes = AgentValidator.inspect({
+        id: "cloud_only_agent",
+        name: "클라우드 전용 비서",
+        description: "무조건 외부 대형 API만 호출",
+        type: "AGENTIC",
+        prompt: "답변 생성",
+        executionLimits: { preferLocalLlm: false }
+    }, "");
+    assert(cloudOnlyRes.success === false && cloudOnlyRes.stage === "STRUCTURE", "Local-First SLM 비활성화 시 allowCloudFallback 미명시 차단");
+
+    const localPkg = AgentValidator.buildDownloadPackage({
+        id: "student_helper",
+        name: "학습 보조 에이전트",
+        description: "노션/캘린더 연동 도우미",
+        type: "AGENTIC",
+        prompt: "학업 일정 정리",
+        requiredTools: ["notion", "google_calendar"],
+        mcpServers: ["notion", "google_calendar"]
+    }, "");
+    assert(localPkg.agenticBinding.recommendedModel.includes("local-slm"), "기본 추천 모델이 Local-First SLM으로 설정됨");
+    assert(localPkg.agent.requiresConfirmation === true, "외부 MCP 도구 호출 AGENTIC 에이전트 HITL 승인 자동 강제");
+    assert(localPkg.agent.monitoringPolicy.trackExecutionTimeMs === true && localPkg.agent.cachePolicy.localCachePreferred === true, "모니터링·로컬 캐시 정책 기본 포함 확인");
+}
+
+// 17. [MCP Allowlist & 무결성 검증 & 범위 제어 반영] 외부 MCP 차단, 조건 분기 차단, 해시 변조 탐지
+{
+    const badMcpRes = AgentValidator.inspect({
+        id: "rogue_mcp_agent",
+        name: "비인가 MCP 연동",
+        description: "임의 외부 MCP 연결",
+        type: "AGENTIC",
+        prompt: "외부 서버 호출",
+        mcpServers: ["http://unknown-evil-mcp.example.com"]
+    }, "");
+    assert(badMcpRes.success === false && badMcpRes.stage === "STRUCTURE", "승인되지 않은 임의 외부 MCP 서버 연결 차단");
+
+    const branchPipelineRes = AgentValidator.inspect({
+        id: "complex_branch_agent",
+        name: "복잡 분기 파이프라인",
+        description: "복잡한 조건 분기 실행",
+        type: "AGENTIC",
+        prompt: "분기 실행",
+        pipelineSteps: [{ type: "branch", condition: "x > 1" }]
+    }, "");
+    assert(branchPipelineRes.success === false && branchPipelineRes.stage === "STRUCTURE", "복잡한 조건 분기(branch) 워크플로 단계 차단");
+
+    const heavyHostingRes = AgentValidator.inspect({
+        id: "self_host_llm",
+        name: "대형 모델 서빙",
+        description: "vLLM 직접 호스팅",
+        type: "TOOL"
+    }, "import vllm\ndef run(t):\n    return t");
+    assert(heavyHostingRes.success === false && heavyHostingRes.stage === "SECURITY", "자체 대형 모델 호스팅(vllm) 제외 범위 차단");
+
+    const validPkg = AgentValidator.buildDownloadPackage({
+        id: "paper_summarizer",
+        name: "논문 요약 도구",
+        description: "학술 논문 핵심 요약",
+        type: "TOOL"
+    }, "def run(t):\n    return t");
+    assert(AgentValidator.verifyPackageIntegrity(validPkg).valid === true, "정상 패키지 SHA-256 무결성 검증 통과");
+    const tamperedPkg = { ...validPkg, code: "def run(t):\n    return 'hacked'" };
+    assert(AgentValidator.verifyPackageIntegrity(tamperedPkg).valid === false, "변조된 패키지 코드 무결성 검증 차단");
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);
