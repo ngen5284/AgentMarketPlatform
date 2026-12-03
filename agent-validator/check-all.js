@@ -1,0 +1,94 @@
+/**
+ * [AgentMarketPlatform] 3번 파트 크로스 파트 통합 일관성 검증기
+ * 1. agents/ 폴더 내 모든 에이전트 자동 검증 + 패키징 + 무결성 검증 + 2번 백엔드 DTO 적합성 검사
+ * 2. 4번 파트 Python 보안 스캐너(connector/security.py)와 JS 검증기(validator.js)의 차단 모듈 100% 일치 확인
+ */
+
+import fs from "fs";
+import path from "path";
+import { fileURLToPath } from "url";
+import {
+    AgentValidator,
+    BLOCKED_MACRO_MODULES,
+    BLOCKED_SECURITY_MODULES
+} from "./validator.js";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const repoRoot = path.resolve(__dirname, "..");
+const agentsDir = path.join(repoRoot, "agents");
+const securityPyPath = path.join(repoRoot, "connector", "security.py");
+
+let passed = 0;
+let failed = 0;
+
+function check(cond, msg) {
+    if (cond) {
+        console.log(`  ✅ ${msg}`);
+        passed++;
+    } else {
+        console.error(`  ❌ ${msg}`);
+        failed++;
+    }
+}
+
+console.log("\n🔎 [1/2] agents/ 전체 에이전트 표준·무결성·백엔드 DTO 호환성 검사\n");
+
+const agentDirs = fs.readdirSync(agentsDir, { withFileTypes: true })
+    .filter(d => d.isDirectory())
+    .map(d => d.name)
+    .sort();
+
+for (const dirName of agentDirs) {
+    const dirPath = path.join(agentsDir, dirName);
+    const manifestPath = fs.existsSync(path.join(dirPath, "manifest.json"))
+        ? path.join(dirPath, "manifest.json")
+        : path.join(dirPath, "agent.json");
+
+    if (!fs.existsSync(manifestPath)) {
+        check(false, `${dirName}: manifest.json 또는 agent.json 없음`);
+        continue;
+    }
+
+    const manifest = JSON.parse(fs.readFileSync(manifestPath, "utf-8"));
+    const codePath = path.join(dirPath, manifest.entrypoint || "agent.py");
+    const code = fs.existsSync(codePath) ? fs.readFileSync(codePath, "utf-8") : "";
+
+    const inspectRes = AgentValidator.inspect(manifest, code);
+    check(inspectRes.success, `[${dirName}] 3단계 검증 통과 (${inspectRes.structure?.type}, ${inspectRes.structure?.normalizedManifest?.riskLevel})`);
+
+    if (inspectRes.success) {
+        const pkg = AgentValidator.buildDownloadPackage(manifest, code);
+        const integrityRes = AgentValidator.verifyPackageIntegrity(pkg);
+        check(integrityRes.valid, `[${dirName}] 다운로드 패키지(v${pkg.schemaVersion}) SHA-256 무결성 검증 통과`);
+
+        const dto = AgentValidator.toBackendPayload(manifest, code);
+        const dtoValid =
+            /^[a-z0-9_]+$/.test(dto.id) &&
+            /^\d+\.\d+\.\d+$/.test(dto.version) &&
+            Boolean(dto.agentName && dto.description && dto.prompt) &&
+            dto.inputSchema !== null &&
+            dto.outputSchema !== null &&
+            typeof dto.browserSupport === "boolean" &&
+            typeof dto.mcpSupport === "boolean";
+        check(dtoValid, `[${dirName}] 2번 파트 백엔드 DTO(AgentCreateRequest) 규격 호환 확인`);
+    }
+}
+
+console.log("\n🔎 [2/2] 3번(validator.js) ↔ 4번(connector/security.py) 보안 차단 모듈 동기화 검사\n");
+
+if (!fs.existsSync(securityPyPath)) {
+    check(false, "connector/security.py 파일을 찾을 수 없습니다.");
+} else {
+    const pySource = fs.readFileSync(securityPyPath, "utf-8");
+    const expectedModules = [...BLOCKED_MACRO_MODULES, ...BLOCKED_SECURITY_MODULES];
+    const missingInPy = expectedModules.filter(mod => !pySource.includes(`"${mod}"`));
+    check(
+        missingInPy.length === 0,
+        missingInPy.length === 0
+            ? `Python BLOCKED_MODULES와 JS 차단 모듈 ${expectedModules.length}종 100% 일치`
+            : `Python security.py 누락 모듈 발견: ${missingInPy.join(", ")}`
+    );
+}
+
+console.log(`\n📊 [크로스 파트 통합 검증 결과] ${passed} / ${passed + failed} 통과\n`);
+process.exit(failed === 0 ? 0 : 1);

@@ -56,16 +56,24 @@ flowchart TD
 
 ---
 
-## 💻 CLI 실행 및 테스트
+## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (17개 시나리오)
+# 1. 종합 단위 테스트 실행 (18개 시나리오)
 node agent-validator/test.js
 
-# 2. 로컬 에이전트 패키지 즉시 검증 (CLI - manifest.json / agent.json 모두 지원)
+# 2. 크로스 파트 통합 일관성 검증 (agents/ 전체 + 백엔드 DTO + Python 보안 룰 동기화)
+node agent-validator/check-all.js
+
+# 3. 로컬 에이전트 패키지 즉시 검증 및 변환 CLI
 node agent-validator/cli.js agents/text_analyzer
-node agent-validator/cli.js agents/paper_summarizer
-node agent-validator/cli.js agents/policy_risk_analyzer
+node agent-validator/cli.js agents/paper_summarizer --package
+node agent-validator/cli.js agents/paper_summarizer --backend-dto
+node agent-validator/cli.js agents/paper_summarizer --write-integrity
+
+# 4. 브라우저 실시간 시연 콘솔 열기 (로컬 HTTP 서버 기준)
+python -m http.server 5500
+# 접속: http://localhost:5500/agent-validator/demo.html
 ```
 
 ---

@@ -369,5 +369,24 @@ console.log("\n🧪 [AgentValidator 종합 단위 테스트 시작]\n");
     assert(AgentValidator.verifyPackageIntegrity(tamperedPkg).valid === false, "변조된 패키지 코드 무결성 검증 차단");
 }
 
+// 18. [크로스 파트 연동 브릿지] 2번 백엔드 DTO 변환 및 4번 커넥터 integrity.json 생성 테스트
+{
+    const dto = AgentValidator.toBackendPayload({
+        id: "My-Paper-Helper",
+        name: "논문 도우미",
+        description: "학술 논문 요약",
+        type: "TOOL"
+    }, "def run(t):\n    return t");
+    assert(/^[a-z0-9_]+$/.test(dto.id) && dto.id === "my_paper_helper", "2번 백엔드 id 정규식(^[a-z0-9_]+$) 자동 변환 확인");
+    assert(Boolean(dto.prompt && dto.inputSchema && dto.outputSchema), "2번 백엔드 필수(@NotBlank/@NotNull) 필드 자동 채움 확인");
+    assert(dto.part3Metadata.schemaVersion === "2.2.0", "3번 확장 메타데이터 포함 확인");
+
+    const integrityJson = AgentValidator.toIntegrityManifest({
+        "agent.json": '{"id":"paper_summarizer"}',
+        "agent.py": "def run(t):\n    return t"
+    });
+    assert(integrityJson.algorithm === "sha256" && integrityJson.files["agent.py"].length === 64, "4번 커넥터 호환 integrity.json 생성 확인");
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);

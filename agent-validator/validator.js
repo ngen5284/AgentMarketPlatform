@@ -726,4 +726,69 @@ export class AgentValidator {
         }
         return { valid: true, reason: "SHA-256 무결성 검증 통과" };
     }
+
+    /**
+     * [2번 파트 백엔드 연동 브릿지]
+     * 검증 통과한 에이전트를 Spring Boot AgentCreateRequest DTO 형식으로 변환
+     */
+    static toBackendPayload(manifest, code = "", options = {}) {
+        const pkg = this.buildDownloadPackage(manifest, code);
+        const rawId = String(pkg.agent.id || "").toLowerCase().replace(/-/g, "_").replace(/[^a-z0-9_]/g, "");
+        if (!rawId || !/^[a-z0-9_]+$/.test(rawId)) {
+            throw new Error(`백엔드 ID 규칙(^[a-z0-9_]+$)으로 변환할 수 없습니다: '${pkg.agent.id}'`);
+        }
+
+        const rawVersion = String(pkg.agent.version || "1.0.0").trim();
+        const semver = /^\d+\.\d+\.\d+$/.test(rawVersion) ? rawVersion : "1.0.0";
+        const agentName = String(pkg.agent.name || rawId).trim().slice(0, 100);
+        const description = String(pkg.agent.description || `${agentName} 에이전트`).trim().slice(0, 2000);
+        const promptText = String(
+            (pkg.agenticBinding && pkg.agenticBinding.systemPrompt) ||
+            (manifest && manifest.prompt) ||
+            `${agentName} 실행 지침`
+        ).trim().slice(0, 10000);
+
+        return {
+            id: rawId.slice(0, 64),
+            agentName,
+            version: semver,
+            description,
+            prompt: promptText,
+            inputSchema: (pkg.toolBinding && pkg.toolBinding.inputSchema) || (manifest && manifest.inputSchema) || { task: "string" },
+            outputSchema: (pkg.toolBinding && pkg.toolBinding.outputSchema) || (manifest && manifest.outputSchema) || { result: "string" },
+            requiredModel: (pkg.agenticBinding && pkg.agenticBinding.recommendedModel) || (manifest && manifest.requiredModel) || "local-slm",
+            requiredTools: (pkg.agenticBinding && pkg.agenticBinding.requiredTools) || (Array.isArray(manifest?.requiredTools) ? manifest.requiredTools : []),
+            browserSupport: Boolean(manifest?.browserSupport ?? false),
+            mcpSupport: Boolean(manifest?.mcpSupport ?? (pkg.packageType === AgentType.TOOL)),
+            author: String(options.author || manifest?.author || "jeongkihoon").slice(0, 100),
+            part3Metadata: {
+                schemaVersion: pkg.schemaVersion,
+                packageType: pkg.packageType,
+                riskLevel: pkg.riskLevel,
+                requiresConfirmation: pkg.agent.requiresConfirmation,
+                executionLimits: pkg.agent.executionLimits,
+                guardrails: pkg.agent.guardrails,
+                auditPolicy: pkg.agent.auditPolicy,
+                monitoringPolicy: pkg.agent.monitoringPolicy,
+                cachePolicy: pkg.agent.cachePolicy,
+                integrity: pkg.integrity
+            }
+        };
+    }
+
+    /**
+     * [4번 파트 커넥터 연동 브릿지]
+     * connector/integrity.py와 호환되는 integrity.json(SHA-256) 생성
+     */
+    static toIntegrityManifest(filesMap = {}) {
+        const files = {};
+        const sortedNames = Object.keys(filesMap).sort();
+        for (const filename of sortedNames) {
+            files[filename] = sha256Hex(filesMap[filename] ?? "");
+        }
+        return {
+            algorithm: "sha256",
+            files
+        };
+    }
 }
