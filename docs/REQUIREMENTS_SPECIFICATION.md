@@ -8,8 +8,8 @@
 |---|---|
 | **프로젝트 명** | AI Agent Marketplace Platform (에이전트 마켓플레이스 플랫폼) |
 | **문서 명** | 기능 및 비기능 요구사항 정의서 (SRS: Software Requirements Specification) |
-| **문서 버전** | v1.2.0 |
-| **작성 일자** | 2026-12-03 |
+| **문서 버전** | v1.3.0 |
+| **작성 일자** | 2026-12-06 |
 | **작성자** | 3번 파트 담당자 (`Jeongkihoon`) |
 | **프로젝트 범위** | 에이전트 규격화, 3단계 업로드 검증 엔진, 다운로드 패키징, Human-in-the-Loop 안전성 보장 |
 
@@ -193,8 +193,9 @@ flowchart LR
 ### 7.2 정량적 보안 · 성능 벤치마크 실측 (`node agent-validator/benchmark.js`)
 * **평가 규모**: 24건 (정상 6건 · 악성/정책 위반 18건)
 * **정확도 / 악성 탐지율 / 정상 오탐률**: 정확도 **100.0% (24/24)** · 탐지율 **100.0%** · 오탐률 **0.0%**
-* **검증 속도**: 평균 **0.266 ms** (최대 **3.120 ms**) — 비기능 요구사항(`NFR-PER-01` < 1,000 ms) 충족
-* **CI 자동화**: `.github/workflows/agent-validator-ci.yml`을 통해 Push/PR마다 `test.js` (58건), `check-all.js` (16건), `benchmark.js` (24건), Python `connector/security.py` 교차 검증 자동 실행
+* **검증 속도**: 평균 **0.402 ms** (최대 **4.909 ms**) — 비기능 요구사항(`NFR-PER-01` < 1,000 ms) 충족
+* **CI 자동화**: `.github/workflows/agent-validator-ci.yml`을 통해 Push/PR마다 `test.js` (67건), `check-all.js` (21건), `benchmark.js` (24건), Python `connector/security.py` 교차 검증 자동 실행
+* **표준 확장 (v1.3.0)**: `WebMCP` & `Skills` 패키징 및 인젝션 검사, `IBM/AWS Default-Deny`·`workspaceOnly` 격리 가드레일, `SLM` 양자화(`Q4_K_M`)·메모리 상한 스펙(`slmProfile`), 승인 피로도 최적화(`key-checkpoints`) 반영
 
 ---
 

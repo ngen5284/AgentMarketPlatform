@@ -5,12 +5,18 @@
   "description": "대학생 과제 및 연구를 위해 학술 논문 텍스트의 핵심 요약·키워드·방법론을 로컬 SLM 우선 모드로 정리하는 표준 MCP 도구입니다.",
   "type": "TOOL",
   "entrypoint": "agent.py",
+  "prompt": "입력된 학술 논문 텍스트의 핵심 요약, 키워드, 방법론을 Local-First SLM 및 Read-Only 샌드박스 정책으로 정리하십시오.",
   "inputSchema": {
     "task": "string"
   },
   "outputSchema": {
     "result": "string"
   },
+  "requiredModel": null,
+  "requiredTools": [],
+  "browserSupport": false,
+  "mcpSupport": true,
+  "author": "anonymous",
   "executionLimits": {
     "maxLoops": 3,
     "maxCallsPerMinute": 15,
@@ -20,7 +26,6 @@
     "readOnlyMode": true,
     "sandboxRequired": true
   },
-  "mcpSupport": true,
   "compliance": {
     "officialApiOnly": true
   }

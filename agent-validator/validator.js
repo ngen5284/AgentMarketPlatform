@@ -211,6 +211,7 @@ export class AgentValidator {
      */
     static validateStructure(manifest, code = "") {
         const errors = [];
+        const warnings = [];
 
         if (!manifest || typeof manifest !== "object") {
             return {
@@ -335,7 +336,23 @@ export class AgentValidator {
             errors.push("다단계 또는 CRITICAL 순차 파이프라인(pipelineSteps)에는 최소 1개 이상의 'requireApproval: true' 인간 승인 단계가 필요합니다.");
         }
 
-        // 5. [Local-First SLM·실시간 모니터링·가드레일 반영] 실행 상한선, 가드레일, 모니터링/캐시 정책 정규화
+        if (Array.isArray(manifest.pipelineSteps)) {
+            const approvalGateCount = manifest.pipelineSteps.filter(step => step && step.requireApproval === true).length;
+            if (approvalGateCount > 3) {
+                warnings.push(
+                    `[승인 피로도 최적화 권고] 승인 단계가 ${approvalGateCount}회 설정되어 있습니다. 핵심 체크포인트(1~3회)에만 배치를 권장합니다.`
+                );
+            }
+        }
+
+        // 5. [Local-First SLM·WebMCP·Skills·Default-Deny 반영] 실행 상한선, 가드레일, SLM/모니터링/캐시 정책 정규화
+        if (manifest.skills !== undefined && !Array.isArray(manifest.skills) && typeof manifest.skills !== "string") {
+            errors.push("도구 실행 지침('skills')은 문자열 또는 문자열 배열이어야 합니다.");
+        }
+        const skills = Array.isArray(manifest.skills)
+            ? manifest.skills.map(s => String(s))
+            : (typeof manifest.skills === "string" && manifest.skills.trim() ? [manifest.skills.trim()] : []);
+
         const rawLimits = manifest.executionLimits || {};
         if (rawLimits.preferLocalLlm === false && rawLimits.allowCloudFallback !== true) {
             errors.push("[Local-First 원칙 위반] 로컬 경량 모델(SLM) 우선 실행을 끄려면 선택적 클라우드 폴백(allowCloudFallback: true)을 명시해야 합니다.");
@@ -348,14 +365,20 @@ export class AgentValidator {
         };
 
         const rawGuardrails = manifest.guardrails || {};
+        if (rawGuardrails.defaultDeny === false) {
+            errors.push("[보안 정책 위반] IBM/AWS 기본 거부(Default-Deny) 권한 모델은 비활성화할 수 없습니다.");
+        }
         const allowedDomains = Array.isArray(rawGuardrails.allowedDomains) ? rawGuardrails.allowedDomains : [];
         if (allowedDomains.some(d => ["*", "*.*"].includes(String(d).trim()))) {
             errors.push("[최소 권한 원칙 위반] guardrails.allowedDomains에 포괄 와일드카드('*')는 허용되지 않습니다.");
         }
         const guardrails = {
+            defaultDeny: true,
+            workspaceOnly: rawGuardrails.workspaceOnly !== undefined ? Boolean(rawGuardrails.workspaceOnly) : true,
             requireApprovalBeforeExternalCall: (riskLevel === RiskLevel.CRITICAL || hasExternalTools)
                 ? true
                 : Boolean(rawGuardrails.requireApprovalBeforeExternalCall ?? requiresConfirmation),
+            approvalStrategy: "key-checkpoints",
             allowedDomains,
             readOnlyMode: Boolean(rawGuardrails.readOnlyMode),
             sandboxRequired: (riskLevel !== RiskLevel.LOW || Boolean(code && code.trim()))
@@ -375,7 +398,22 @@ export class AgentValidator {
         const monitoringPolicy = {
             trackExecutionTimeMs: true,
             trackResourceUsage: true,
-            trackTokenUsage: true
+            trackTokenUsage: true,
+            trackQuantization: true,
+            trackHardwareDevice: true
+        };
+
+        const slmProfile = {
+            recommendedModel: manifest.modelRecommendation || (executionLimits.preferLocalLlm ? "local-slm (Qwen-2.5-3B / Llama-3.2-3B)" : "cloud-api (optional fallback)"),
+            quantization: (manifest.slmProfile && manifest.slmProfile.quantization) || "Q4_K_M",
+            maxWeightMemoryMb: (manifest.slmProfile && Number.isInteger(manifest.slmProfile.maxWeightMemoryMb) && manifest.slmProfile.maxWeightMemoryMb > 0)
+                ? manifest.slmProfile.maxWeightMemoryMb
+                : 2048
+        };
+
+        const capabilities = {
+            mcpSupport: Boolean(manifest.mcpSupport ?? (type === AgentType.TOOL)),
+            webMcpCompatible: manifest.webMcpCompatible !== undefined ? Boolean(manifest.webMcpCompatible) : true
         };
 
         const cachePolicy = {
@@ -392,6 +430,9 @@ export class AgentValidator {
             riskLevel: riskLevel,
             entrypoint: manifest.entrypoint || (type === AgentType.TOOL ? "agent.py" : null),
             prompt: manifest.prompt || null,
+            skills: skills,
+            capabilities: capabilities,
+            slmProfile: slmProfile,
             modelRecommendation: manifest.modelRecommendation || null,
             requiredTools: Array.isArray(manifest.requiredTools) ? manifest.requiredTools : [],
             mcpServers: rawMcpServers,
@@ -411,6 +452,7 @@ export class AgentValidator {
         return {
             valid: errors.length === 0,
             errors,
+            warnings,
             type,
             normalizedManifest
         };
@@ -614,11 +656,12 @@ export class AgentValidator {
             };
         }
 
-        // 3. 프롬프트 및 메타데이터 보안 검사 (Tool Poisoning 방어: TOOL/AGENTIC 공통)
+        // 3. 프롬프트 및 메타데이터·Skills 보안 검사 (Tool Poisoning 방어: TOOL/AGENTIC 공통)
         const normManifest = structure.normalizedManifest;
         const metadataCorpus = [
             normManifest.prompt,
             normManifest.description,
+            normManifest.skills.length > 0 ? normManifest.skills.join("\n") : "",
             normManifest.inputSchema ? JSON.stringify(normManifest.inputSchema) : "",
             normManifest.outputSchema ? JSON.stringify(normManifest.outputSchema) : ""
         ]
@@ -704,6 +747,9 @@ export class AgentValidator {
                 name: norm.name,
                 version: norm.version,
                 description: norm.description,
+                skills: norm.skills,
+                capabilities: norm.capabilities,
+                slmProfile: norm.slmProfile,
                 requiresConfirmation: norm.requiresConfirmation,
                 executionLimits: norm.executionLimits,
                 guardrails: norm.guardrails,
@@ -780,7 +826,7 @@ export class AgentValidator {
             `${agentName} 실행 지침`
         ).trim().slice(0, 10000);
 
-        return {
+        const payload = {
             id: rawId.slice(0, 64),
             agentName,
             version: semver,
@@ -788,12 +834,14 @@ export class AgentValidator {
             prompt: promptText,
             inputSchema: (pkg.toolBinding && pkg.toolBinding.inputSchema) || (manifest && manifest.inputSchema) || { task: "string" },
             outputSchema: (pkg.toolBinding && pkg.toolBinding.outputSchema) || (manifest && manifest.outputSchema) || { result: "string" },
-            requiredModel: (pkg.agenticBinding && pkg.agenticBinding.recommendedModel) || (manifest && manifest.requiredModel) || "local-slm",
+            requiredModel: (pkg.agenticBinding && pkg.agenticBinding.recommendedModel) || (manifest && manifest.requiredModel) || null,
             requiredTools: (pkg.agenticBinding && pkg.agenticBinding.requiredTools) || (Array.isArray(manifest?.requiredTools) ? manifest.requiredTools : []),
             browserSupport: Boolean(manifest?.browserSupport ?? false),
-            mcpSupport: Boolean(manifest?.mcpSupport ?? (pkg.packageType === AgentType.TOOL)),
-            author: String(options.author || manifest?.author || "jeongkihoon").slice(0, 100),
-            part3Metadata: {
+            mcpSupport: Boolean(manifest?.mcpSupport ?? (pkg.packageType === AgentType.TOOL))
+        };
+
+        if (options.includeMetadata === true) {
+            payload.part3Metadata = {
                 schemaVersion: pkg.schemaVersion,
                 packageType: pkg.packageType,
                 riskLevel: pkg.riskLevel,
@@ -804,7 +852,21 @@ export class AgentValidator {
                 monitoringPolicy: pkg.agent.monitoringPolicy,
                 cachePolicy: pkg.agent.cachePolicy,
                 integrity: pkg.integrity
-            }
+            };
+        }
+
+        return payload;
+    }
+
+    /**
+     * [4번 파트 커넥터 agent.json 규격 변환]
+     * connector/agent_manager.py validate_agent_json() 10개 필수 필드 + author 규격 반환
+     */
+    static toConnectorAgentJson(manifest, code = "", options = {}) {
+        const base = this.toBackendPayload(manifest, code);
+        return {
+            ...base,
+            author: String(options.author || manifest?.author || "anonymous").slice(0, 100)
         };
     }
 

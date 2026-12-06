@@ -69,8 +69,32 @@ for (const dirName of agentDirs) {
             dto.inputSchema !== null &&
             dto.outputSchema !== null &&
             typeof dto.browserSupport === "boolean" &&
-            typeof dto.mcpSupport === "boolean";
-        check(dtoValid, `[${dirName}] 2번 파트 백엔드 DTO(AgentCreateRequest) 규격 호환 확인`);
+            typeof dto.mcpSupport === "boolean" &&
+            dto.author === undefined;
+        check(dtoValid, `[${dirName}] 2번 파트 백엔드 DTO(docs/BACKEND.md 11필드) 규격 호환 확인`);
+
+        if (path.basename(manifestPath) === "agent.json") {
+            const requiredForConnector = [
+                "id", "agentName", "version", "description", "prompt",
+                "inputSchema", "outputSchema", "requiredTools", "browserSupport", "mcpSupport"
+            ];
+            const missing = requiredForConnector.filter(k => manifest[k] === undefined);
+            check(
+                missing.length === 0 && /^[a-z0-9_]{1,64}$/.test(manifest.id) && manifest.id === dirName,
+                missing.length === 0
+                    ? `[${dirName}] 4번 커넥터 agent.json 10개 필수 필드 호환 확인`
+                    : `[${dirName}] 4번 커넥터 agent.json 누락 필드: ${missing.join(", ")}`
+            );
+        } else {
+            const integrityPath = path.join(dirPath, "integrity.json");
+            const hasEntry = typeof manifest.entrypoint === "string" && manifest.entrypoint.trim().length > 0;
+            let integrityOk = true;
+            if (fs.existsSync(integrityPath)) {
+                const ig = JSON.parse(fs.readFileSync(integrityPath, "utf-8"));
+                integrityOk = ig.algorithm === "sha256" && ig.files && typeof ig.files === "object";
+            }
+            check(hasEntry && integrityOk, `[${dirName}] 레거시 manifest/integrity 규격(entrypoint + algorithm) 호환 확인`);
+        }
     }
 }
 
