@@ -2093,6 +2093,11 @@ class AgentConnectorWindow(QMainWindow):
             return
 
         try:
+            if Path(file_path).suffix.lower() != ".json":
+                raise ValueError(
+                    "JSON 형식의 에이전트 파일만 설치할 수 있습니다."
+                )
+
             manifest = validate_agent_json(file_path)
 
             if manifest["mcpSupport"] is not True:
@@ -2109,16 +2114,16 @@ class AgentConnectorWindow(QMainWindow):
             QMessageBox.warning(
                 self,
                 "에이전트 확인 실패",
-                f"agent.json을 설치할 수 없습니다.\\n\\n{exc}",
+                f"agent.json을 설치할 수 없습니다.\n\n{exc}",
             )
             return
 
         preview = (
-            f"이름: {name}\\n"
-            f"ID: {agent_id}\\n"
-            f"버전: {version}\\n"
-            f"설명: {description}\\n\\n"
-            f"파일: {file_path}\\n\\n"
+            f"이름: {name}\n"
+            f"ID: {agent_id}\n"
+            f"버전: {version}\n"
+            f"설명: {description}\n\n"
+            f"파일: {file_path}\n\n"
             "이 에이전트를 로컬 Connector에 설치할까요?"
         )
 

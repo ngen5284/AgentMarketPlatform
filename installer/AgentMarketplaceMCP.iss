@@ -44,7 +44,13 @@ Source: "..\.env.example"; DestDir: "{app}"; DestName: ".env.example"
 
 
 Source: "..\connector\*.py"; DestDir: "{app}\connector"; Excludes: "*.backup.py,*.rollback_backup.py,*.security_backup.py"
-Source: "..\agents\*"; DestDir: "{app}\agents"; Excludes: "*.pyc"; Flags: recursesubdirs createallsubdirs
+; 정상 등록되는 로컬 에이전트 3종만 포함합니다.
+Source: "..\agents\demo_agent\agent.json"; DestDir: "{app}\agents\demo_agent"
+Source: "..\agents\demo_agent\agent.py"; DestDir: "{app}\agents\demo_agent"
+Source: "..\agents\refresh_test\agent.json"; DestDir: "{app}\agents\refresh_test"
+Source: "..\agents\refresh_test\agent.py"; DestDir: "{app}\agents\refresh_test"
+Source: "..\agents\text_analyzer\agent.json"; DestDir: "{app}\agents\text_analyzer"
+Source: "..\agents\text_analyzer\agent.py"; DestDir: "{app}\agents\text_analyzer"
 Source: "..\tools\cloudflared\cloudflared.exe"; DestDir: "{app}\tools\cloudflared"
 
 

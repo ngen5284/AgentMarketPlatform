@@ -88,6 +88,14 @@ else:
     mcp = MCPServer("AgentMarketplace")
 
 
+def _tokens_equal(supplied: str, expected: str) -> bool:
+    # 비ASCII 문자가 포함된 토큰도 500 오류 없이 비교하도록 바이트로 변환해 비교합니다.
+    return secrets.compare_digest(
+        supplied.encode("utf-8"),
+        expected.encode("utf-8"),
+    )
+
+
 class BearerTokenMiddleware:
     """기본 Bearer 토큰 또는 Claude 테스트용 URL 토큰을 검사합니다."""
 
@@ -109,14 +117,14 @@ class BearerTokenMiddleware:
         valid_bearer = (
             separator
             and scheme.lower() == "bearer"
-            and secrets.compare_digest(supplied_token, self.token)
+            and _tokens_equal(supplied_token, self.token)
         )
 
         x_auth_token = headers.get(b"x-auth-token", b"").decode("latin-1")
 
         valid_x_auth_token = (
             bool(x_auth_token)
-            and secrets.compare_digest(x_auth_token, self.token)
+            and _tokens_equal(x_auth_token, self.token)
         )
 
         query_string = scope.get("query_string", b"").decode("ascii", errors="ignore")
@@ -125,7 +133,7 @@ class BearerTokenMiddleware:
 
         valid_query = (
             bool(self.claude_token)
-            and secrets.compare_digest(query_token, self.claude_token)
+            and _tokens_equal(query_token, self.claude_token)
         )
 
         if not (valid_bearer or valid_x_auth_token or valid_query):
@@ -173,7 +181,7 @@ class LegacyCredentialNormalizationMiddleware:
             if (
                 self.mcp_token
                 and x_auth_token
-                and secrets.compare_digest(x_auth_token, self.mcp_token)
+                and _tokens_equal(x_auth_token, self.mcp_token)
             ):
                 normalized_token = x_auth_token
             elif self.claude_token:
@@ -181,7 +189,7 @@ class LegacyCredentialNormalizationMiddleware:
                     "ascii", errors="ignore"
                 )
                 query_token = parse_qs(query_string).get("access_token", [""])[0]
-                if query_token and secrets.compare_digest(
+                if query_token and _tokens_equal(
                     query_token, self.claude_token
                 ):
                     normalized_token = query_token
@@ -552,7 +560,10 @@ def make_legacy_agent_tool(agent_id, description):
                 "Legacy agent execution failed (%s)",
                 agent_id
             )
-            return f"에이전트 실행 오류: {type(exc).__name__}: {exc}"
+            # 외부 AI가 실패로 인식하도록 MCP 도구 오류(isError)로 전달합니다.
+            raise ToolError(
+                f"에이전트 실행 오류: {type(exc).__name__}: {exc}"
+            ) from exc
 
     agent_tool.__name__ = agent_id
     agent_tool.__doc__ = description
