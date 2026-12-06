@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>AgentHub</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500&family=Noto+Sans+KR:wght@400;500;700&family=Space+Grotesk:wght@500;700&display=swap">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="top"><div class="wrap">
+  <a class="brand" href="#browse"><i></i>AgentHub</a>
+  <nav class="nav" aria-label="주요 메뉴">
+    <a href="#browse" data-nav="browse">탐색</a>
+    <a href="#connector" data-nav="connector">MCP 커넥터</a>
+    <a href="#register" data-nav="register">에이전트 등록</a>
+    <a href="#mypage" data-nav="mypage">마이페이지<span class="count" id="nav-count" hidden></span></a>
+  </nav>
+  <div class="auth" id="auth-area"></div>
+</div></header>
+<div class="wrap"><div class="banner" id="mode-banner" hidden>샘플 데이터로 실행 중입니다. config.js에서 useMock을 false로 바꾸면 백엔드와 연결됩니다.</div></div>
+<main class="wrap" id="app"></main>
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="config.js"></script>
+<script src="api.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
