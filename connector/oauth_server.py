@@ -89,14 +89,23 @@ class LocalOAuthProvider(OAuthAuthorizationServerProvider[AuthorizationCode, Ref
         finally:
             db.close()
 
+    @staticmethod
+    def _with_supported_scopes(client_info: OAuthClientInformationFull) -> OAuthClientInformationFull:
+        # 등록 때 scope를 생략하거나 mcp:tools만 받은 클라이언트도 인가 요청에서
+        # offline_access를 함께 요청할 수 있도록 지원 범위 전체를 클라이언트 범위로 맞춘다.
+        return client_info.model_copy(update={"scope": f"{OAUTH_SCOPE} offline_access"})
+
     async def get_client(self, client_id: str) -> OAuthClientInformationFull | None:
         with self._db() as db:
             row = db.execute("SELECT data FROM clients WHERE client_id=?", (client_id,)).fetchone()
-        return OAuthClientInformationFull.model_validate_json(row["data"]) if row else None
+        if not row:
+            return None
+        return self._with_supported_scopes(OAuthClientInformationFull.model_validate_json(row["data"]))
 
     async def register_client(self, client_info: OAuthClientInformationFull) -> None:
         if not client_info.client_id:
             raise ValueError("OAuth client_id가 없습니다.")
+        client_info = self._with_supported_scopes(client_info)
         with self._db() as db:
             db.execute("INSERT OR REPLACE INTO clients VALUES (?, ?)", (client_info.client_id, client_info.model_dump_json()))
 
