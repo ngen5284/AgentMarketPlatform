@@ -190,6 +190,11 @@ def start_server():
         )
         log_handle.flush()
 
+        # 로그 파일은 UTF-8로 기록하므로 서버 프로세스의 출력도 UTF-8로 맞춘다.
+        # 지정하지 않으면 Windows 기본 인코딩(CP949)으로 기록되어 한글 로그가 깨진다.
+        server_env = os.environ.copy()
+        server_env["PYTHONIOENCODING"] = "utf-8"
+
         process = subprocess.Popen(
             [
                 str(PYTHON_EXE),
@@ -202,6 +207,7 @@ def start_server():
             stdout=log_handle,
             stderr=subprocess.STDOUT,
             creationflags=subprocess.CREATE_NEW_PROCESS_GROUP,
+            env=server_env,
         )
 
         data = {
