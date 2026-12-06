@@ -54,7 +54,7 @@ if MCP_OAUTH_ENABLED:
     oauth_issuer_url = AnyHttpUrl(issuer_value)
     oauth_resource_url = AnyHttpUrl(resource_value)
 
-    # OAuth ?????? ??? ??? iss ?? ???? ?????.
+    # 로그인 후 돌려주는 iss 값을 OAuth 메타데이터의 issuer와 같은 표기(끝 슬래시 포함)로 맞추기 위해 Issuer URL을 그대로 사용합니다.
     normalized_issuer = str(oauth_issuer_url)
     normalized_resource = str(oauth_resource_url).rstrip("/")
 
