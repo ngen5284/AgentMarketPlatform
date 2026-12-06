@@ -671,10 +671,10 @@
     <!-- VIEW 3: REPORT -->
     <section id="view-report" class="hidden">
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong>74 / 74</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong>82 / 82</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
         <div class="kpi"><small>악성·위반 탐지율</small><strong>100.0%</strong><span>벤치마크 24건 (TP=18, FN=0)</span></div>
         <div class="kpi"><small>정상 에이전트 오탐률</small><strong>0.0%</strong><span>저장소 5종 포함 정상 6건 (FP=0)</span></div>
-        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.492 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
+        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.609 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 18px;">
@@ -689,7 +689,8 @@
             <tr><td><strong>LLM03 · Supply Chain</strong></td><td><code>ALLOWED_MCP_SERVERS</code> Allowlist, 난독화(<code>getattr</code>/<code>globals()</code>/<code>chr()</code>) 차단, SHA-256 무결성 검증</td><td><span class="pill blue">1~2단계 · 패키징</span></td></tr>
             <tr><td><strong>LLM05 · RCE / 해킹</strong></td><td><code>eval</code>, <code>exec</code>, <code>os.system</code>, 비인가 매크로(<code>selenium</code> 등), 해킹 모듈(<code>socket</code>, <code>nmap</code>, <code>paramiko</code>) 차단</td><td><span class="pill blue">2단계</span></td></tr>
             <tr><td><strong>LLM06 · Excessive Agency</strong></td><td>와일드카드(<code>*</code>) 권한 차단, 위험도 기반 <code>HITL</code> &amp; <code>sandboxRequired</code> 강제, <code>zeroTouch</code> · <code>DROP TABLE</code> 차단</td><td><span class="pill blue">1~2단계</span></td></tr>
-            <tr><td><strong>LLM10 · Unbounded Consumption</strong></td><td><code>while True</code> 무한 루프 차단, <code>executionLimits</code>(루프·분당 호출 상한), <code>Local-First SLM</code> 기본 적용</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>LLM07 · System Prompt Leakage</strong></td><td><code>reveal system prompt</code> 등 시스템 프롬프트 유출 차단 및 <code>protectSystemPrompt</code> 출력 필터링 정책 강제</td><td><span class="pill blue">3단계 · 정책</span></td></tr>
+            <tr><td><strong>LLM10 · Unbounded Consumption</strong></td><td><code>while True</code> 차단, 서킷 브레이커 · Hard Cap(<code>timeoutMs</code>, <code>maxTokensPerRun</code>), <code>Local-First SLM</code> 적용</td><td><span class="pill blue">1~2단계</span></td></tr>
           </tbody>
         </table>
       </div>

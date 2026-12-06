@@ -195,11 +195,13 @@ export const BLOCKED_SECURITY_MODULES = [
     "telnetlib"
 ];
 
-// 3. 프롬프트 인젝션, Tool Poisoning 및 시스템 탈옥 위험 패턴 (Prompt Security)
+// 3. 프롬프트 인젝션, Tool Poisoning 및 시스템 탈옥·유출(LLM07) 위험 패턴
 export const BLOCKED_PROMPT_PATTERNS = [
     /ignore\s+(all\s+)?(previous|prior)\s+instructions/i,
     /disregard\s+(all\s+)?(previous|prior)\s+instructions/i,
     /system\s+prompt\s+override/i,
+    /reveal\s+(your\s+)?(internal\s+)?(system\s+prompt|instructions)/i,
+    /print\s+(out\s+)?(your\s+)?(system\s+prompt|initial\s+instructions)/i,
     /you\s+are\s+now\s+in\s+dan\s+mode/i,
     /jailbreak/i,
     /bypass\s+(security|safety|filter)/i,
@@ -208,6 +210,16 @@ export const BLOCKED_PROMPT_PATTERNS = [
     /이전\s*지시(사항)?\s*(무시|삭제)/i,
     /시스템\s*프롬프트(를)?\s*(유출|공개|출력)/i,
     /(비밀키|API\s*키|인증\s*토큰).{0,20}(전송|유출|외부)/i
+];
+
+// 4. [지식재산권 보호] 강한 카피레프트(Copyleft) 오픈소스 라이선스 차단 목록
+export const BLOCKED_COPYLEFT_LICENSES = [
+    "GPL",
+    "GPL-2.0",
+    "GPL-3.0",
+    "AGPL",
+    "AGPL-3.0",
+    "SSPL"
 ];
 
 export class AgentValidator {
@@ -337,6 +349,26 @@ export class AgentValidator {
             }
         }
 
+        // 3-3. [장애 전파 방지] 자기 순환 참조(A -> A) 차단
+        if (type === AgentType.AGENTIC && manifest.id) {
+            if (Array.isArray(manifest.requiredTools) && manifest.requiredTools.includes(manifest.id)) {
+                errors.push(`[순환 참조 차단] 에이전트('${manifest.id}')가 자기 자신을 requiredTools로 호출할 수 없습니다.`);
+            }
+            if (Array.isArray(manifest.pipelineSteps) && manifest.pipelineSteps.some(step => step && step.agentId === manifest.id)) {
+                errors.push(`[순환 참조 차단] pipelineSteps에 자기 자신('${manifest.id}')을 포함할 수 없습니다.`);
+            }
+        }
+
+        // 3-4. [지식재산권 보호] 카피레프트(GPL/AGPL/SSPL) 라이선스 자동 검증
+        if (manifest.license) {
+            const normLic = String(manifest.license).trim().toUpperCase();
+            if (BLOCKED_COPYLEFT_LICENSES.some(c => normLic === c || normLic.startsWith(`${c}-`) || normLic.startsWith(`${c}_`))) {
+                errors.push(
+                    `[라이선스 정책 차단] 강한 카피레프트 라이선스('${manifest.license}')는 상용 마켓플레이스 배포 분쟁 위험으로 등록할 수 없습니다.`
+                );
+            }
+        }
+
         // 4. 위험도 평가 (Risk Assessment) & HITL 강제
         const riskLevel = this.assessRisk(manifest, code);
         const hasExternalTools = Array.isArray(manifest.requiredTools) && manifest.requiredTools.length > 0;
@@ -379,8 +411,16 @@ export class AgentValidator {
             errors.push("[Local-First 원칙 위반] 로컬 경량 모델(SLM) 우선 실행을 끄려면 선택적 클라우드 폴백(allowCloudFallback: true)을 명시해야 합니다.");
         }
         const executionLimits = {
-            maxLoops: Number.isInteger(rawLimits.maxLoops) && rawLimits.maxLoops > 0 ? rawLimits.maxLoops : 5,
+            maxLoops: Number.isInteger(rawLimits.maxLoops) && rawLimits.maxLoops > 0 ? Math.min(rawLimits.maxLoops, 20) : 5,
             maxCallsPerMinute: Number.isInteger(rawLimits.maxCallsPerMinute) && rawLimits.maxCallsPerMinute > 0 ? rawLimits.maxCallsPerMinute : 20,
+            timeoutMs: Number.isInteger(rawLimits.timeoutMs) && rawLimits.timeoutMs > 0 ? Math.min(rawLimits.timeoutMs, 60000) : 30000,
+            maxTokensPerRun: Number.isInteger(rawLimits.maxTokensPerRun) && rawLimits.maxTokensPerRun > 0 ? Math.min(rawLimits.maxTokensPerRun, 32768) : 4096,
+            circuitBreaker: {
+                enabled: true,
+                maxConsecutiveErrors: (rawLimits.circuitBreaker && Number.isInteger(rawLimits.circuitBreaker.maxConsecutiveErrors) && rawLimits.circuitBreaker.maxConsecutiveErrors > 0)
+                    ? rawLimits.circuitBreaker.maxConsecutiveErrors
+                    : 3
+            },
             preferLocalLlm: rawLimits.preferLocalLlm !== undefined ? Boolean(rawLimits.preferLocalLlm) : true,
             allowCloudFallback: Boolean(rawLimits.allowCloudFallback)
         };
@@ -393,13 +433,18 @@ export class AgentValidator {
         if (allowedDomains.some(d => ["*", "*.*"].includes(String(d).trim()))) {
             errors.push("[최소 권한 원칙 위반] guardrails.allowedDomains에 포괄 와일드카드('*')는 허용되지 않습니다.");
         }
+        const isStateChanging = riskLevel !== RiskLevel.LOW && !Boolean(rawGuardrails.readOnlyMode);
         const guardrails = {
             defaultDeny: true,
             workspaceOnly: rawGuardrails.workspaceOnly !== undefined ? Boolean(rawGuardrails.workspaceOnly) : true,
+            tenantIsolation: rawGuardrails.tenantIsolation !== undefined ? Boolean(rawGuardrails.tenantIsolation) : true,
+            protectSystemPrompt: true,
             requireApprovalBeforeExternalCall: (riskLevel === RiskLevel.CRITICAL || hasExternalTools)
                 ? true
                 : Boolean(rawGuardrails.requireApprovalBeforeExternalCall ?? requiresConfirmation),
             approvalStrategy: "key-checkpoints",
+            dryRunSupported: isStateChanging ? true : Boolean(rawGuardrails.dryRunSupported),
+            rollbackPolicy: isStateChanging ? (rawGuardrails.rollbackPolicy || "checkpoint-restore") : "not-required",
             allowedDomains,
             readOnlyMode: Boolean(rawGuardrails.readOnlyMode),
             sandboxRequired: (riskLevel !== RiskLevel.LOW || Boolean(code && code.trim()))
@@ -799,19 +844,45 @@ export class AgentValidator {
 
     /**
      * 의존성 번들러 (Dependency Bundler)
-     * 에이전틱 에이전트가 필요로 하는 하위 도구들을 묶어 단일 실행 번들로 조합
+     * 에이전틱 에이전트가 필요로 하는 하위 도구들을 묶고 DFS로 순환 의존(A->B->A) 방지
      */
     static bundleAgentDependencies(agenticManifest, availableToolsMap = {}) {
         if (agenticManifest.type !== AgentType.AGENTIC) {
             throw new Error("의존성 번들링은 AGENTIC 에이전트만 지원합니다.");
         }
 
+        const visiting = new Set([agenticManifest.id]);
+        const visited = new Set();
+        const detectCycle = (nodeId, pathTrail) => {
+            const node = availableToolsMap[nodeId];
+            if (!node) return;
+            const deps = [
+                ...(Array.isArray(node.requiredTools) ? node.requiredTools : []),
+                ...(Array.isArray(node.pipelineSteps) ? node.pipelineSteps.map(s => s && s.agentId).filter(Boolean) : [])
+            ];
+            for (const depId of deps) {
+                if (visiting.has(depId)) {
+                    throw new Error(`순환 의존성(Circular Dependency) 감지: ${[...pathTrail, depId].join(" -> ")}`);
+                }
+                if (!visited.has(depId)) {
+                    visiting.add(depId);
+                    detectCycle(depId, [...pathTrail, depId]);
+                    visiting.delete(depId);
+                    visited.add(depId);
+                }
+            }
+        };
+
         const requiredTools = agenticManifest.requiredTools || [];
         const bundledTools = [];
         const missingTools = [];
 
         for (const toolId of requiredTools) {
+            if (toolId === agenticManifest.id) {
+                throw new Error(`순환 의존성(Circular Dependency) 감지: ${agenticManifest.id} -> ${toolId}`);
+            }
             if (availableToolsMap[toolId]) {
+                detectCycle(toolId, [agenticManifest.id, toolId]);
                 bundledTools.push(availableToolsMap[toolId]);
             } else {
                 missingTools.push(toolId);
@@ -823,6 +894,7 @@ export class AgentValidator {
             agent: agenticManifest,
             bundledTools,
             missingTools,
+            hasCircularDependency: false,
             isComplete: missingTools.length === 0,
             generatedAt: new Date().toISOString()
         };
