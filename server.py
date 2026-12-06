@@ -54,16 +54,20 @@ if MCP_OAUTH_ENABLED:
     oauth_issuer_url = AnyHttpUrl(issuer_value)
     oauth_resource_url = AnyHttpUrl(resource_value)
 
+    # OAuth ?????? ??? ??? iss ?? ???? ?????.
+    normalized_issuer = str(oauth_issuer_url)
+    normalized_resource = str(oauth_resource_url).rstrip("/")
+
     oauth_provider = LocalOAuthProvider(
         database_path=BASE_DIR / "runtime" / "oauth.sqlite3",
         password_hash=password_hash,
-        issuer_url=str(oauth_issuer_url).rstrip("/"),
-        resource_url=str(oauth_resource_url).rstrip("/"),
+        issuer_url=normalized_issuer,
+        resource_url=normalized_resource,
     )
 
     oauth_verifier = LocalTokenVerifier(
         provider=oauth_provider,
-        resource_url=str(oauth_resource_url).rstrip("/"),
+        resource_url=normalized_resource,
         mcp_token=os.getenv("MCP_AUTH_TOKEN", ""),
         claude_token=os.getenv("CLAUDE_TEST_TOKEN", ""),
     )
