@@ -1304,7 +1304,7 @@ class AgentConnectorWindow(QMainWindow):
         layout.addWidget(oauth_summary_group)
         self.refresh_dashboard_oauth_status()
 
-        tools_title = QLabel("등록된 MCP 도구")
+        tools_title = QLabel("MCP 도구 구성")
         tools_title.setObjectName("sectionTitle")
         layout.addWidget(tools_title)
         self.tool_list = QLabel("도구 목록을 조회하고 있습니다.")
@@ -1986,11 +1986,48 @@ class AgentConnectorWindow(QMainWindow):
             self.set_card("agents", "조회 실패", agents.get("error", "에이전트 목록 조회 실패"))
 
         tools = mcp.get("tools", []) if isinstance(mcp, dict) else []
-        if mcp.get("success"):
-            self.set_card("tools", f"{len(tools)}개", "MCP 서버에서 조회한 도구")
-            self.tool_list.setText("\n".join(f"• {tool}" for tool in tools) if tools else "등록된 MCP 도구가 없습니다.")
+        if isinstance(mcp, dict) and mcp.get("success"):
+            if not isinstance(tools, list):
+                tools = []
+
+            management_tool_names = {"list_agents", "refresh_agents"}
+
+            agent_tools = [
+                tool for tool in tools
+                if tool not in management_tool_names
+            ]
+            management_tools = [
+                tool for tool in tools
+                if tool in management_tool_names
+            ]
+
+            self.set_card(
+                "tools",
+                f"{len(agent_tools)}개 + {len(management_tools)}개",
+                f"에이전트 도구 / 관리 도구 · 총 {len(tools)}개",
+            )
+
+            agent_tool_text = (
+                "\n".join(f"• {tool}" for tool in agent_tools)
+                if agent_tools else "• 없음"
+            )
+            management_tool_text = (
+                "\n".join(f"• {tool}" for tool in management_tools)
+                if management_tools else "• 없음"
+            )
+
+            self.tool_list.setText(
+                f"에이전트 도구 ({len(agent_tools)}개)\n"
+                f"{agent_tool_text}\n\n"
+                f"관리 도구 ({len(management_tools)}개)\n"
+                f"{management_tool_text}"
+            )
         else:
-            mcp_error = mcp.get("message", "MCP 연결 실패")
+            mcp_error = (
+                mcp.get("message", "MCP 연결 실패")
+                if isinstance(mcp, dict)
+                else "MCP 연결 실패"
+            )
             self.set_card("tools", "확인 불가", mcp_error)
             self.tool_list.setText(
                 "MCP 연결이 확인되지 않아 도구 목록을 조회할 수 없습니다.\n"
