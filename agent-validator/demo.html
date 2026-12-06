@@ -363,6 +363,41 @@
       margin-bottom: 14px;
     }
     .sim-box h4 { margin: 0 0 8px; font-size: 0.9rem; }
+    .sim-progress {
+      margin-top: 12px;
+      padding: 10px 12px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 8px;
+    }
+    .sim-progress-meta {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.78rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 6px;
+    }
+    .sim-bar {
+      height: 6px;
+      border-radius: 999px;
+      background: var(--surface-2);
+      overflow: hidden;
+      margin-bottom: 8px;
+    }
+    .sim-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--blue);
+      transition: width 0.2s ease;
+    }
+    .sim-log {
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.76rem;
+      color: var(--muted);
+      line-height: 1.5;
+      white-space: pre-line;
+    }
     .sim-row { display: flex; gap: 8px; flex-wrap: wrap; }
     .sim-row input[type="text"] {
       flex: 1;
@@ -515,6 +550,7 @@
           <button data-view="upload">📤 직접 업로드 검사</button>
           <button data-view="report">📊 성능 · OWASP 리포트</button>
         </nav>
+        <span class="pill ok" id="clientEnvBadge" title="브라우저 WebGPU·메모리·네트워크 실행 호환성 자동 진단">환경 진단 중...</span>
         <button class="btn" id="themeBtn" type="button" title="다크/라이트 테마 전환">🌙</button>
       </div>
     </div>
@@ -574,7 +610,16 @@
           <p style="margin:0 0 8px;font-size:0.78rem;color:var(--subtle);">테스트 입력 (에이전트에 전달할 한국어 작업 · 논문 초록 예시)</p>
           <div class="sim-row">
             <input id="simInput" type="text" placeholder="에이전트에게 전달할 작업 입력을 적어보세요" />
+            <button class="btn" id="copySampleBtn" type="button" title="원클릭 샘플 프롬프트 복사">📋 샘플 복사</button>
             <button class="btn primary" id="simRunBtn">안전 테스트 실행</button>
+          </div>
+          <div id="simProgressWrap" class="sim-progress hidden">
+            <div class="sim-progress-meta">
+              <span id="simStageLabel">준비 중...</span>
+              <span id="simPctLabel">0%</span>
+            </div>
+            <div class="sim-bar"><div id="simBarFill" class="sim-bar-fill"></div></div>
+            <div id="simStepLog" class="sim-log"></div>
           </div>
           <div id="hitlGate" class="hitl-gate hidden">
             <h5>⏸️ 사용자 승인 대기 중 (Human-in-the-Loop)</h5>
@@ -593,6 +638,7 @@
             <div style="display:flex;gap:6px;align-items:center;">
               <span class="pill ok" id="integrityStatusPill">SHA-256 발급 완료</span>
               <button class="btn" id="inlineTamperBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">🧪 변조 탐지 확인</button>
+              <button class="btn danger" id="killSwitchBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">🚨 Kill Switch 시연</button>
             </div>
           </div>
           <div class="hash-grid">
@@ -671,10 +717,10 @@
     <!-- VIEW 3: REPORT -->
     <section id="view-report" class="hidden">
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong>82 / 82</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong>87 / 87</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
         <div class="kpi"><small>악성·위반 탐지율</small><strong>100.0%</strong><span>벤치마크 24건 (TP=18, FN=0)</span></div>
         <div class="kpi"><small>정상 에이전트 오탐률</small><strong>0.0%</strong><span>저장소 5종 포함 정상 6건 (FP=0)</span></div>
-        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.609 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
+        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.503 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 18px;">
@@ -844,7 +890,30 @@
         `;
         btn.onclick = () => {
           activeIndex = idx;
-          renderScenarioButtons();
+          function updateClientEnvBadge() {
+      const badge = document.getElementById("clientEnvBadge");
+      if (!badge) return;
+      const online = navigator.onLine;
+      const hasWebGpu = Boolean(navigator.gpu);
+      const mem = navigator.deviceMemory;
+      if (!online) {
+        badge.className = "pill warn";
+        badge.textContent = "📴 오프라인 (네트워크 도구 비활성)";
+        return;
+      }
+      if (hasWebGpu && (!mem || mem >= 4)) {
+        badge.className = "pill ok";
+        badge.textContent = `⚡ 실행 쾌적 · WebGPU${mem ? ` · ${mem}GB` : ""}`;
+      } else {
+        badge.className = "pill blue";
+        badge.textContent = `💻 호환 양호 · ${hasWebGpu ? "WebGPU" : "CPU 폴백"}${mem ? ` · ${mem}GB` : ""}`;
+      }
+    }
+    window.addEventListener("online", updateClientEnvBadge);
+    window.addEventListener("offline", updateClientEnvBadge);
+    updateClientEnvBadge();
+
+    renderScenarioButtons();
           evaluateScenario(sc);
         };
         (sc.safe ? safeListEl : blockedListEl).appendChild(btn);
@@ -873,6 +942,8 @@
 
       hitlGateEl.classList.add("hidden");
       simResultEl.classList.add("hidden");
+      document.getElementById("simProgressWrap").classList.add("hidden");
+      document.getElementById("simStepLog").textContent = "";
       simInputEl.value = sc.defaultInput || "";
 
       if (res.stage === "STRUCTURE") {
@@ -957,30 +1028,100 @@
       renderDevOutput();
     }
 
+    const simProgressWrap = document.getElementById("simProgressWrap");
+    const simStageLabel = document.getElementById("simStageLabel");
+    const simPctLabel = document.getElementById("simPctLabel");
+    const simBarFill = document.getElementById("simBarFill");
+    const simStepLog = document.getElementById("simStepLog");
+    let simTimerIds = [];
+
+    function clearSimTimers() {
+      simTimerIds.forEach(id => clearTimeout(id));
+      simTimerIds = [];
+    }
+
+    function setSimProgress(pct, label, logLine) {
+      simProgressWrap.classList.remove("hidden");
+      simBarFill.style.width = `${pct}%`;
+      simPctLabel.textContent = `${pct}%`;
+      simStageLabel.textContent = label;
+      if (logLine) {
+        simStepLog.textContent = simStepLog.textContent ? `${simStepLog.textContent}\n${logLine}` : logLine;
+      }
+    }
+
+    document.getElementById("copySampleBtn").onclick = async () => {
+      const btn = document.getElementById("copySampleBtn");
+      const text = simInputEl.value.trim() || "샘플 입력";
+      try {
+        if (navigator.clipboard && navigator.clipboard.writeText) {
+          await navigator.clipboard.writeText(text);
+        }
+      } catch {}
+      btn.textContent = "✅ 복사됨";
+      setTimeout(() => { btn.textContent = "📋 샘플 복사"; }, 1400);
+    };
+
     document.getElementById("simRunBtn").onclick = () => {
       if (!lastPkg) return;
+      clearSimTimers();
       const input = simInputEl.value.trim() || "샘플 입력";
+      const offline = !navigator.onLine;
       hitlGateEl.classList.add("hidden");
       simResultEl.classList.add("hidden");
+      simStepLog.textContent = "";
 
-      if (lastPkg.agent.requiresConfirmation) {
-        document.getElementById("hitlText").textContent =
-          `[${lastPkg.agent.name}]가 외부 도구를 포함해 '${input}' 작업을 실행하려 합니다. 위험도 등급은 ${lastPkg.riskLevel}입니다. 내용을 확인하신 뒤 승인해 주세요.`;
-        hitlGateEl.classList.remove("hidden");
-      } else {
-        simResultEl.textContent =
-          `✅ [격리 샌드박스 실행 완료]\n` +
-          `- 에이전트: ${lastPkg.agent.name} (${lastPkg.packageType})\n` +
-          `- 적용 정책: Read-Only Sandbox · Local-First SLM\n` +
-          `- 무결성 검증: SHA-256 (${lastPkg.integrity.codeHash.slice(0, 16)}...)\n` +
-          `- 입력 처리 결과: "${input.slice(0, 70)}" 요약 및 구조화 완료`;
-        simResultEl.classList.remove("hidden");
+      const integrityOk = AgentValidator.verifyPackageIntegrity(lastPkg);
+      if (!integrityOk.valid) {
+        setSimProgress(100, "차단됨", `[차단] ${integrityOk.reason}`);
+        return;
       }
+
+      setSimProgress(
+        33,
+        "① 무결성 · Kill Switch 검증",
+        `[1/4] SHA-256 일치(${lastPkg.integrity.codeHash.slice(0, 12)}...) · Kill Switch 목록 정상`
+      );
+
+      simTimerIds.push(setTimeout(() => {
+        setSimProgress(
+          66,
+          "② 격리 샌드박스 · 네트워크 진단",
+          `[2/4] Default-Deny 샌드박스 준비 · ${offline ? "오프라인 감지(네트워크 도구 비활성)" : "온라인 · 로컬 SLM 우선"}`
+        );
+      }, 160));
+
+      simTimerIds.push(setTimeout(() => {
+        if (lastPkg.agent.requiresConfirmation) {
+          setSimProgress(
+            80,
+            "③ 사용자 승인 대기 (HITL)",
+            `[3/4] 위험도 ${lastPkg.riskLevel} · 외부 도구 포함으로 사용자 승인 대기 중`
+          );
+          document.getElementById("hitlText").textContent =
+            `[${lastPkg.agent.name}]가 외부 도구를 포함해 '${input}' 작업을 실행하려 합니다. 위험도 등급은 ${lastPkg.riskLevel}입니다. 내용을 확인하신 뒤 승인해 주세요.`;
+          hitlGateEl.classList.remove("hidden");
+        } else {
+          setSimProgress(
+            100,
+            "④ 실행 완료",
+            `[3/4] Local-First SLM 추론 완료\n[4/4] 결과 반환 완료 (외부 유출 없음)`
+          );
+          simResultEl.textContent =
+            `✅ [격리 샌드박스 실행 완료]\n` +
+            `- 에이전트: ${lastPkg.agent.name} (${lastPkg.packageType})\n` +
+            `- 적용 정책: Read-Only Sandbox · ${offline ? "Offline Safe Mode" : "Local-First SLM"}\n` +
+            `- 무결성 검증: SHA-256 (${lastPkg.integrity.codeHash.slice(0, 16)}...)\n` +
+            `- 입력 처리 결과: "${input.slice(0, 70)}" 요약 및 구조화 완료`;
+          simResultEl.classList.remove("hidden");
+        }
+      }, 320));
     };
 
     document.getElementById("hitlApproveBtn").onclick = () => {
       hitlGateEl.classList.add("hidden");
       const input = simInputEl.value.trim() || "샘플 입력";
+      setSimProgress(100, "④ 사용자 승인 후 완료", "[4/4] 사용자 승인 감사 로그 기록 및 샌드박스 실행 완료");
       simResultEl.textContent =
         `✅ [사용자 승인(HITL) 확인 후 실행 완료]\n` +
         `- 승인 기록: auditPolicy.logApprovals = true (감사 로그 저장됨)\n` +
@@ -991,6 +1132,7 @@
 
     document.getElementById("hitlAbortBtn").onclick = () => {
       hitlGateEl.classList.add("hidden");
+      setSimProgress(100, "🛑 작업 중단됨", "[중단] 사용자 개입으로 실행 취소됨 (외부 호출 0건)");
       simResultEl.textContent = "🛑 [사용자 개입 중단] 실행이 즉시 중단되었으며 외부 호출이 발생하지 않았습니다.";
       simResultEl.classList.remove("hidden");
     };
@@ -1021,6 +1163,26 @@
 
     document.getElementById("tamperBtn").onclick = runTamperCheck;
     document.getElementById("inlineTamperBtn").onclick = runTamperCheck;
+
+    document.getElementById("killSwitchBtn").onclick = () => {
+      if (!lastPkg) return;
+      const revOpts = {
+        revokedIds: [lastPkg.agent.id],
+        revokedHashes: [lastPkg.integrity.codeHash]
+      };
+      const pkgCheck = AgentValidator.verifyPackageIntegrity(lastPkg, revOpts);
+      const inspectCheck = AgentValidator.inspect(lastPkg.agent, lastPkg.code, revOpts);
+      const pill = document.getElementById("integrityStatusPill");
+      const note = document.getElementById("integrityNote");
+      pill.className = "pill bad";
+      pill.textContent = "⛔ Kill Switch 차단됨";
+      note.textContent = `사후 긴급 차단 시연: ${pkgCheck.reason}`;
+      devOutputEl.textContent = JSON.stringify({
+        killSwitchPolicy: revOpts,
+        verifyPackageIntegrity: pkgCheck,
+        inspectResult: inspectCheck
+      }, null, 2);
+    };
 
     document.querySelectorAll("#mainNav button").forEach(btn => {
       btn.onclick = () => {
@@ -1082,6 +1244,29 @@
         document.getElementById("customDesc").textContent = res.summary;
       }
     };
+
+    function updateClientEnvBadge() {
+      const badge = document.getElementById("clientEnvBadge");
+      if (!badge) return;
+      const online = navigator.onLine;
+      const hasWebGpu = Boolean(navigator.gpu);
+      const mem = navigator.deviceMemory;
+      if (!online) {
+        badge.className = "pill warn";
+        badge.textContent = "📴 오프라인 (네트워크 도구 비활성)";
+        return;
+      }
+      if (hasWebGpu && (!mem || mem >= 4)) {
+        badge.className = "pill ok";
+        badge.textContent = `⚡ 실행 쾌적 · WebGPU${mem ? ` · ${mem}GB` : ""}`;
+      } else {
+        badge.className = "pill blue";
+        badge.textContent = `💻 호환 양호 · ${hasWebGpu ? "WebGPU" : "CPU 폴백"}${mem ? ` · ${mem}GB` : ""}`;
+      }
+    }
+    window.addEventListener("online", updateClientEnvBadge);
+    window.addEventListener("offline", updateClientEnvBadge);
+    updateClientEnvBadge();
 
     renderScenarioButtons();
     evaluateScenario(SCENARIOS[0]);

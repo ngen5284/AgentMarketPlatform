@@ -584,5 +584,46 @@ console.log("\n🧪 [AgentValidator 종합 단위 테스트 시작]\n");
     assert(cycleCaught === true, "다단계 순환 의존성(agent_a -> agent_b -> agent_a) DFS 탐지 차단");
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 23: 사후 거버넌스 긴급 차단(Kill Switch / Revocation List) 검증
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 23] 사후 거버넌스 Kill Switch (ID/해시 긴급 차단)");
+{
+    const cleanManifest = {
+        id: "ks_target_agent",
+        name: "정상 출시 후 문제 발생 에이전트",
+        version: "1.0.0",
+        description: "출시 당시에는 정상 검증되었으나 사후 긴급 차단이 필요한 테스트 에이전트입니다.",
+        license: "MIT",
+        permissions: ["read_only"]
+    };
+    const cleanCode = `def run(text):\n    return {"summary": text[:50]}`;
+
+    const beforeKill = AgentValidator.inspect(cleanManifest, cleanCode);
+    assert(beforeKill.success === true, "Kill Switch 등록 전에는 정상 에이전트 통과");
+
+    const blockedById = AgentValidator.inspect(cleanManifest, cleanCode, {
+        revokedIds: ["ks_target_agent"]
+    });
+    assert(blockedById.success === false && blockedById.stage === "KILL_SWITCH", "Kill Switch ID 목록 포함 시 inspect() 즉시 차단");
+
+    const pkg = AgentValidator.buildDownloadPackage(cleanManifest, cleanCode);
+    const pkgById = AgentValidator.verifyPackageIntegrity(pkg, {
+        revokedIds: ["ks_target_agent"]
+    });
+    assert(pkgById.valid === false && pkgById.revoked === true, "Kill Switch ID 목록 포함 시 패키지 무결성 검증도 차단");
+
+    const pkgByHash = AgentValidator.verifyPackageIntegrity(pkg, {
+        revokedHashes: [pkg.integrity.codeHash]
+    });
+    assert(pkgByHash.valid === false && pkgByHash.revoked === true, "Kill Switch 코드 해시 목록 포함 시 패키지 무결성 검증 차단");
+
+    const notRevoked = AgentValidator.verifyPackageIntegrity(pkg, {
+        revokedIds: ["other_agent"],
+        revokedHashes: ["0".repeat(64)]
+    });
+    assert(notRevoked.valid === true, "Kill Switch 목록에 없는 정상 패키지는 무결성 통과");
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);

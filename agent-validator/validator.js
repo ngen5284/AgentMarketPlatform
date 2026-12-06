@@ -720,9 +720,57 @@ export class AgentValidator {
     }
 
     /**
+     * [사후 거버넌스] 긴급 차단(Kill Switch) 및 해시 철회 목록 확인
+     */
+    static checkKillSwitch(agentId, codeOrHash = "", options = {}) {
+        const opts = (options && typeof options === "object") ? options : {};
+        const revokedIds = Array.isArray(opts.revokedIds)
+            ? opts.revokedIds
+            : (opts.revokedIds instanceof Set ? Array.from(opts.revokedIds) : []);
+        const revokedHashes = Array.isArray(opts.revokedHashes)
+            ? opts.revokedHashes
+            : (opts.revokedHashes instanceof Set ? Array.from(opts.revokedHashes) : []);
+
+        if (agentId && revokedIds.includes(agentId)) {
+            return {
+                revoked: true,
+                reason: `긴급 차단(Kill Switch) 대상 에이전트입니다: ${agentId}`
+            };
+        }
+
+        if (revokedHashes.length > 0 && typeof codeOrHash === "string" && codeOrHash.length > 0) {
+            const candidateHash = /^[0-9a-f]{64}$/i.test(codeOrHash)
+                ? codeOrHash.toLowerCase()
+                : sha256Hex(codeOrHash);
+            const normalizedRevoked = revokedHashes.map((h) => String(h).toLowerCase());
+            if (normalizedRevoked.includes(candidateHash)) {
+                return {
+                    revoked: true,
+                    reason: `긴급 차단(Kill Switch) 대상 코드 해시입니다: ${candidateHash.slice(0, 12)}...`
+                };
+            }
+        }
+
+        return { revoked: false, reason: null };
+    }
+
+    /**
      * 종합 검사 (Structure + Security + Prompt)
      */
-    static inspect(manifest, code = "") {
+    static inspect(manifest, code = "", options = {}) {
+        // 0. 사후 거버넌스: 긴급 차단(Kill Switch) 확인
+        const killSwitch = this.checkKillSwitch(manifest && manifest.id, code, options);
+        if (killSwitch.revoked) {
+            return {
+                success: false,
+                stage: "KILL_SWITCH",
+                structure: null,
+                security: null,
+                promptSecurity: null,
+                summary: `긴급 차단(Kill Switch): ${killSwitch.reason}`
+            };
+        }
+
         // 1. 구조 검사
         const structure = this.validateStructure(manifest, code);
         if (!structure.valid) {
@@ -964,13 +1012,21 @@ export class AgentValidator {
     }
 
     /**
-     * [무결성 검증] 다운로드된 표준 패키지(agent.json)의 해시 변조 여부 검사
+     * [무결성 검증] 다운로드된 표준 패키지(agent.json)의 해시 변조 여부 및 Kill Switch 검사
      */
-    static verifyPackageIntegrity(pkg) {
+    static verifyPackageIntegrity(pkg, options = {}) {
         if (!pkg || typeof pkg !== "object" || !pkg.integrity || !pkg.agent) {
             return { valid: false, reason: "패키지 구조 또는 integrity 메타데이터가 누락되었습니다." };
         }
         const expectedCodeHash = sha256Hex(pkg.code || "");
+        const killByIdOrMeta = this.checkKillSwitch(pkg.agent.id, pkg.integrity.codeHash || expectedCodeHash, options);
+        if (killByIdOrMeta.revoked) {
+            return { valid: false, revoked: true, reason: killByIdOrMeta.reason };
+        }
+        const killByCode = this.checkKillSwitch(pkg.agent.id, expectedCodeHash, options);
+        if (killByCode.revoked) {
+            return { valid: false, revoked: true, reason: killByCode.reason };
+        }
         if (pkg.integrity.codeHash !== expectedCodeHash) {
             return { valid: false, reason: "코드 무결성 해시(codeHash)가 일치하지 않습니다. 변조 위험이 있습니다." };
         }

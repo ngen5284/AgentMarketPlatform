@@ -53,14 +53,14 @@ flowchart TD
 
 ### 4. 의존성 번들러 & 표준 패키징 (Schema v2.2.0)
 * `AGENTIC` 에이전트가 요구하는 하위 `TOOL` 에이전트들을 묶음(Bundle)으로 패키징.
-* `buildDownloadPackage()`는 **Local-First SLM 기본 모델**, `monitoringPolicy`, `cachePolicy`, **순수 JS SHA-256 무결성 해시(`integrity.codeHash`, `packageHash`)**를 포함해 빌드하며 `verifyPackageIntegrity()`로 변조 여부를 즉시 검증 가능.
+* `buildDownloadPackage()`는 **Local-First SLM 기본 모델**, `monitoringPolicy`, `cachePolicy`, **순수 JS SHA-256 무결성 해시(`integrity.codeHash`, `packageHash`)**를 포함해 빌드하며 `verifyPackageIntegrity()` 및 `checkKillSwitch()`로 변조 여부와 사후 긴급 차단(Kill Switch)을 즉시 검증 가능.
 
 ---
 
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (22개 시나리오 · 82건 검증)
+# 1. 종합 단위 테스트 실행 (23개 시나리오 · 87건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (agents/ 전체 + 백엔드 DTO + Python 보안 룰 동기화)
