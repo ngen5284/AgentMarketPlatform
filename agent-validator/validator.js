@@ -133,6 +133,11 @@ export const BLOCKED_ENV_DUMP_PATTERNS = [
     /os\.environ\.(items|values|copy)\s*\(/
 ];
 
+// 1-2b. [PIPA/GDPR 개인정보 보호] 코드·메타데이터 내 민감 PII(주민등록번호) 하드코딩 차단
+export const BLOCKED_PII_PATTERNS = [
+    { name: "주민등록번호(RRN)", regex: /\b\d{6}-[1-4]\d{6}\b/ }
+];
+
 // 1-3. [JADEPUFFER 랜섬웨어 기사 반영] 대량 파일·DB 파괴 패턴 차단
 export const BLOCKED_DESTRUCTIVE_PATTERNS = [
     { label: "shutil.rmtree(", regex: /shutil\.rmtree\s*\(/ },
@@ -234,8 +239,24 @@ export class AgentValidator {
             errors.push("에이전트 이름('name' 또는 'agentName')이 올바르지 않습니다.");
         }
 
-        if (typeof manifest.description !== "string") {
-            errors.push("에이전트 설명('description')은 문자열이어야 합니다.");
+        if (typeof manifest.description !== "string" || !manifest.description.trim()) {
+            errors.push("[품질 기준 미달] 에이전트 설명('description')이 비어 있거나 문자열이 아닙니다.");
+        }
+
+        if (manifest.version !== undefined) {
+            const verStr = String(manifest.version).trim();
+            if (!/^\d+\.\d+\.\d+$/.test(verStr)) {
+                errors.push(`[버전 규격 위반] version('${verStr}')은 SemVer 형식(예: 1.0.0)이어야 합니다.`);
+            }
+        }
+
+        if (Array.isArray(manifest.dependencies)) {
+            for (const dep of manifest.dependencies) {
+                const depStr = String(dep).trim();
+                if (depStr && !/(==|>=|<=|~=|\^|@)/.test(depStr)) {
+                    warnings.push(`[공급망 권고] 의존성('${depStr}')의 버전을 고정(예: ${depStr}==1.0.0)하는 것을 권장합니다.`);
+                }
+            }
         }
 
         // 2. 유형 판별 (기본값: TOOL)
@@ -421,6 +442,21 @@ export class AgentValidator {
             offlineCapable: type === AgentType.TOOL || executionLimits.preferLocalLlm
         };
 
+        const privacyPolicy = {
+            piiRedactionRequired: true,
+            localOnlyProcessing: !executionLimits.allowCloudFallback,
+            gdprPipaCompliant: true
+        };
+
+        const compliance = {
+            officialApiOnly: manifest.compliance?.officialApiOnly !== undefined ? Boolean(manifest.compliance.officialApiOnly) : true,
+            disclaimerRequired: riskLevel !== RiskLevel.LOW,
+            humanOversightRequired: requiresConfirmation,
+            disclaimerNotice: riskLevel === RiskLevel.CRITICAL
+                ? "고위험 작업(결제·예약·시스템 변경)의 최종 실행 책임은 승인한 사용자에게 있습니다."
+                : "AI 에이전트 출력의 정확성과 최종 활용 책임은 사용자 확인에 따릅니다."
+        };
+
         const normalizedManifest = {
             id: manifest.id,
             name: agentName,
@@ -445,8 +481,9 @@ export class AgentValidator {
             auditPolicy: auditPolicy,
             monitoringPolicy: monitoringPolicy,
             cachePolicy: cachePolicy,
+            privacyPolicy: privacyPolicy,
             permissions: rawPermissions,
-            compliance: manifest.compliance || { officialApiOnly: true }
+            compliance: compliance
         };
 
         return {
@@ -465,13 +502,24 @@ export class AgentValidator {
         const blockedReasons = [];
         const warnings = [];
 
-        // 0. [비인간 아이덴티티(NHI) 보호] 코드 및 메타데이터 내 하드코딩된 API 키/시크릿 검사
-        const metadataTexts = [manifest.prompt || "", manifest.description || ""].join("\n");
+        // 0. [비인간 아이덴티티(NHI) & PII 보호] 하드코딩된 API 키/시크릿 및 개인정보 검사
+        const metadataTexts = [
+            manifest.prompt || "",
+            manifest.description || "",
+            Array.isArray(manifest.skills) ? manifest.skills.join("\n") : ""
+        ].join("\n");
         const secretScanTarget = `${code || ""}\n${metadataTexts}`;
         for (const secret of BLOCKED_SECRET_PATTERNS) {
             if (secret.regex.test(secretScanTarget)) {
                 blockedReasons.push(
                     `[자격증명 보호 차단] 하드코딩된 ${secret.name} 노출이 감지되었습니다. API 키를 직접 포함하지 마세요.`
+                );
+            }
+        }
+        for (const pii of BLOCKED_PII_PATTERNS) {
+            if (pii.regex.test(secretScanTarget)) {
+                blockedReasons.push(
+                    `[개인정보 보호 차단] 하드코딩된 ${pii.name}이 감지되었습니다. 민감 개인정보를 코드나 프롬프트에 포함하지 마세요.`
                 );
             }
         }
@@ -680,14 +728,73 @@ export class AgentValidator {
             };
         }
 
+        const qualityReport = this.evaluateQuality(normManifest, code);
+
         return {
             success: true,
             stage: "PASSED",
             structure,
             security,
             promptSecurity,
-            summary: `에이전트 검증 통과 [유형: ${structure.type}, 위험도: ${structure.normalizedManifest.riskLevel}]`
+            qualityReport,
+            summary: `에이전트 검증 통과 [유형: ${structure.type}, 위험도: ${structure.normalizedManifest.riskLevel}, 품질: ${qualityReport.grade}(${qualityReport.score}점)]`
         };
+    }
+
+    /**
+     * [저품질 래퍼 방지] 에이전트 품질 점수 및 등급 산출 (0~100)
+     */
+    static evaluateQuality(norm, code = "") {
+        let score = 0;
+        const checks = [];
+
+        if (norm.description && norm.description.trim().length >= 10) {
+            score += 25;
+            checks.push("명확한 기능 설명(10자 이상)");
+        }
+        if (norm.type === AgentType.AGENTIC) {
+            if (norm.prompt && norm.prompt.trim().length >= 15) {
+                score += 20;
+                checks.push("구체적인 시스템 프롬프트");
+            }
+            if ((norm.requiredTools && norm.requiredTools.length > 0) || (norm.pipelineSteps && norm.pipelineSteps.length > 0)) {
+                score += 20;
+                checks.push("도구·파이프라인 연계 정의");
+            }
+        } else {
+            const hasSubstantiveBody = Boolean(code && code.trim().length >= 25 && !/^\s*pass\s*$/m.test(code.trim()));
+            if (hasSubstantiveBody) {
+                score += 20;
+                checks.push("실행 구현 코드 포함");
+            }
+            if (norm.inputSchema && norm.outputSchema) {
+                score += 20;
+                checks.push("입출력 JSON 스키마 명시");
+            }
+        }
+        if (norm.skills && norm.skills.length > 0) {
+            score += 15;
+            checks.push("AAIF Skills 호출 지침 포함");
+        }
+        if (norm.guardrails?.defaultDeny && norm.executionLimits?.preferLocalLlm) {
+            score += 20;
+            checks.push("Default-Deny & Local-First SLM 준수");
+        }
+
+        const grade = score >= 80 ? "A" : (score >= 55 ? "B" : "C");
+        return { score, grade, checks };
+    }
+
+    /**
+     * [PIPA/GDPR 개인정보 보호] 입력·출력 텍스트 내 민감 PII 및 API 키 마스킹
+     */
+    static redactPii(text) {
+        if (!text || typeof text !== "string") return "";
+        return text
+            .replace(/\b\d{6}-[1-4]\d{6}\b/g, "******-*******")
+            .replace(/\b01[016789]-?\d{3,4}-?\d{4}\b/g, "010-****-****")
+            .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "***@***")
+            .replace(/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})\b/g, "[REDACTED_KEY]");
     }
 
     /**
@@ -756,6 +863,8 @@ export class AgentValidator {
                 auditPolicy: norm.auditPolicy,
                 monitoringPolicy: norm.monitoringPolicy,
                 cachePolicy: norm.cachePolicy,
+                privacyPolicy: norm.privacyPolicy,
+                qualityReport: inspection.qualityReport,
                 permissions: norm.permissions,
                 compliance: norm.compliance
             },

@@ -671,10 +671,10 @@
     <!-- VIEW 3: REPORT -->
     <section id="view-report" class="hidden">
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong>67 / 67</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong>74 / 74</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
         <div class="kpi"><small>악성·위반 탐지율</small><strong>100.0%</strong><span>벤치마크 24건 (TP=18, FN=0)</span></div>
         <div class="kpi"><small>정상 에이전트 오탐률</small><strong>0.0%</strong><span>저장소 5종 포함 정상 6건 (FP=0)</span></div>
-        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.402 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
+        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.492 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 18px;">
@@ -902,7 +902,8 @@
           [`HITL 승인: ${norm.requiresConfirmation ? "필수" : "자동 허용"}`, norm.requiresConfirmation ? "warn" : "ok"],
           [`권한 모델: ${norm.guardrails.defaultDeny ? "Default-Deny · 격리" : "기본"}`, "gray"],
           [`모델 규격: ${norm.executionLimits.preferLocalLlm ? `SLM (${norm.slmProfile.quantization})` : "클라우드 폴백"}`, "gray"],
-          [`표준 호환: ${norm.capabilities.webMcpCompatible ? "WebMCP / MCP" : "MCP"}`, "blue"]
+          [`표준 호환: ${norm.capabilities.webMcpCompatible ? "WebMCP / MCP" : "MCP"}`, "blue"],
+          ...(res.qualityReport ? [[`품질 등급: ${res.qualityReport.grade} (${res.qualityReport.score}점)`, res.qualityReport.score >= 80 ? "ok" : "warn"]] : [])
         ];
         pills.forEach(([txt, cls]) => {
           const sp = document.createElement("span");

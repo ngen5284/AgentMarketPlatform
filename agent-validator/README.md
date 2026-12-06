@@ -35,13 +35,14 @@ flowchart TD
   * **최소 권한 · MCP Allowlist**: 와일드카드(`*`, `all`) 포괄 권한 및 `guardrails.allowedDomains` 와일드카드 차단, 사전 승인된 표준 MCP(`ALLOWED_MCP_SERVERS`: `paper_summarizer`, `notion`, `google_calendar`, `file_reader` 등)만 허용
   * **Zero-Touch · 과도한 범위 제외**: 완전 무인(`zeroTouch`) 모드 차단, 자체 대형 모델 호스팅(`selfHostLargeModel`) 차단, `Local-First SLM` 비활성화 시 `allowCloudFallback` 명시 필수
   * **단순 순차 파이프라인 제어**: 복잡한 조건 분기/반복(`branch`, `loop`) 차단, 순차 단계 최대 10단계 제한, 다단계/`CRITICAL` 시 `requireApproval: true` 필수 및 과다 승인(4회 이상) 피로도 최적화 경고
-  * **실행·표준 정책 정규화**: `skills` 및 `capabilities`(`webMcpCompatible`), `slmProfile`(`Q4_K_M`, `maxWeightMemoryMb: 2048`), `guardrails`(`defaultDeny: true`, `workspaceOnly: true`, `sandboxRequired`, `approvalStrategy: "key-checkpoints"`), `monitoringPolicy`(양자화·하드웨어 추적 포함), `cachePolicy` 자동 부여
-* **2단계 코드 보안 (Security - 피클 사태·해킹·비용 폭증·랜섬웨어 방어)**:
+  * **품질 게이트 · SemVer · 의존성 고정**: 빈 설명 저품질 래퍼 차단, `qualityReport`(0~100점 / `A·B·C` 등급) 산출, `SemVer(1.0.0)` 및 Python 의존성 버전 핀닝(`==`) 권고
+  * **실행·개인정보·면책 정책 정규화**: `skills` 및 `capabilities`(`webMcpCompatible`), `slmProfile`(`Q4_K_M`, `maxWeightMemoryMb: 2048`), `guardrails`(`defaultDeny: true`, `workspaceOnly: true`, `sandboxRequired`, `approvalStrategy: "key-checkpoints"`), `privacyPolicy`(`PIPA/GDPR` 준수), `compliance`(책임 면책 고지), `monitoringPolicy`, `cachePolicy` 자동 부여
+* **2단계 코드 보안 (Security - 피클 사태·해킹·비용 폭증·랜섬웨어·PII 방어)**:
   * 시스템 파괴·동적 우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 및 난독화 우회(`getattr(os,...)`, `globals()['__builtins__']`, `chr()` 조합, `rot13`) 차단
   * **비인가 매크로/스크래핑 라이브러리(`selenium`, `playwright`, `pyautogui` 등) 마켓 등록 차단**
   * **취약점 스캐닝·원격 제어 모듈(`socket`, `scapy`, `nmap`, `paramiko` 등) 및 자체 모델 서빙(`vllm`, `deepspeed`) 차단**
   * **무한 루프(`while True`) 및 대량 파괴 코드(`shutil.rmtree`, `DROP TABLE` 등) 차단**
-  * **비인간 아이덴티티(NHI) 보호**: 하드코딩된 API 키(`sk-`, `AIza`, `ghp_`, `AKIA`) 노출 및 `os.environ` 일괄 덤프 차단
+  * **비인간 아이덴티티(NHI) & 개인정보(PII) 보호**: API 키(`sk-`, `AIza`, `ghp_`, `AKIA`)·주민등록번호 하드코딩 및 `os.environ` 일괄 덤프 차단 + `AgentValidator.redactPii()` 마스킹 유틸 제공
 * **3단계 프롬프트/메타데이터 보안 (Prompt Security - Tool Poisoning 방어)**:
   * `AGENTIC`의 `prompt`뿐 아니라 `TOOL`/`AGENTIC` 공통으로 `description`, `inputSchema`, `outputSchema` 내 탈옥·지시 무시·기밀 유출 문구 검출
 
@@ -59,7 +60,7 @@ flowchart TD
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (20개 시나리오 · 67건 검증)
+# 1. 종합 단위 테스트 실행 (21개 시나리오 · 74건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (agents/ 전체 + 백엔드 DTO + Python 보안 룰 동기화)

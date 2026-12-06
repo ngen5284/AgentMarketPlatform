@@ -471,5 +471,61 @@ console.log("\n🧪 [AgentValidator 종합 단위 테스트 시작]\n");
     assert(noisyPipeline.success === true && noisyPipeline.structure.warnings.length > 0, "4회 이상 과다 승인 게이트 시 승인 피로도 최적화 경고 발생");
 }
 
+// 21. [개인정보(PII)·저품질 래퍼·SemVer·의존성 고정·면책 규격 반영]
+{
+    const piiCode = 'def run(t):\n    rrn = "990101-1234567"\n    return t';
+    const piiRes = AgentValidator.inspect({
+        id: "pii_leak_tool",
+        name: "개인정보 노출기",
+        description: "주민번호 하드코딩 테스트",
+        type: "TOOL"
+    }, piiCode);
+    assert(piiRes.success === false && piiRes.stage === "SECURITY", "하드코딩된 주민등록번호(PII) 2단계 보안 차단");
+
+    const masked = AgentValidator.redactPii("연락처 010-1234-5678 / test@example.com / 990101-1234567");
+    assert(!masked.includes("1234-5678") && !masked.includes("test@example.com") && !masked.includes("1234567"), "redactPii() 민감 개인정보 마스킹 동작 확인");
+
+    const emptyDescRes = AgentValidator.inspect({
+        id: "low_quality_wrapper",
+        name: "빈 설명 래퍼",
+        description: "   ",
+        type: "TOOL"
+    }, "def run(t):\n    return t");
+    assert(emptyDescRes.success === false && emptyDescRes.stage === "STRUCTURE", "빈 설명 저품질 래퍼 1단계 차단");
+
+    const badVerRes = AgentValidator.inspect({
+        id: "bad_semver_tool",
+        name: "잘못된 버전",
+        version: "v1.0",
+        description: "SemVer 형식 위반 테스트",
+        type: "TOOL"
+    }, "def run(t):\n    return t");
+    assert(badVerRes.success === false && badVerRes.stage === "STRUCTURE", "비표준 SemVer 버전 형식 차단");
+
+    const highQualPkg = AgentValidator.buildDownloadPackage({
+        id: "quality_tool",
+        name: "고품질 논문 요약기",
+        version: "1.2.0",
+        description: "학술 논문의 초록과 결론을 정확히 요약하고 키워드를 추출합니다.",
+        type: "TOOL",
+        skills: ["초록과 결론을 3문장으로 정리하세요."],
+        dependencies: ["pydantic"],
+        inputSchema: { task: "string" },
+        outputSchema: { result: "string" },
+        permissions: ["network:api"]
+    }, "def run(task: str) -> str:\n    return f'요약 결과: {task.strip()}'");
+    assert(highQualPkg.agent.qualityReport.grade === "A" && highQualPkg.agent.qualityReport.score === 100, "충실한 에이전트 품질 등급 A(100점) 산출 확인");
+    assert(highQualPkg.agent.privacyPolicy.gdprPipaCompliant === true && highQualPkg.agent.compliance.disclaimerRequired === true, "privacyPolicy 및 중·고위험 면책 고지 필수 활성화 확인");
+
+    const unpinnedCheck = AgentValidator.inspect({
+        id: "unpinned_dep_tool",
+        name: "미고정 의존성 도구",
+        description: "의존성 버전 고정 경고 테스트용 도구",
+        type: "TOOL",
+        dependencies: ["requests"]
+    }, "def run(t):\n    return t");
+    assert(unpinnedCheck.structure.warnings.some(w => w.includes("버전을 고정")), "미고정 의존성(== 누락) 공급망 권고 경고 확인");
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);
