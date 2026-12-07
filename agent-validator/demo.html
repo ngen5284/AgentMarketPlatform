@@ -426,6 +426,27 @@
     .btn.ok { background: var(--green); border-color: var(--green); color: var(--blue-fg); }
     .btn.danger { background: var(--red); border-color: var(--red); color: #fff; }
 
+    .starter-chips {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 6px;
+      margin: 0 0 10px;
+    }
+    .starter-chip {
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--muted);
+      padding: 4px 10px;
+      border-radius: 999px;
+      font-size: 0.75rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: 0.15s;
+    }
+    .starter-chip:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
     .hitl-gate {
       margin-top: 12px;
       background: var(--amber-soft);
@@ -435,6 +456,39 @@
     }
     .hitl-gate h5 { margin: 0 0 6px; font-size: 0.88rem; color: var(--amber); }
     .hitl-gate p { margin: 0 0 10px; font-size: 0.82rem; color: var(--ink); }
+    .hitl-params {
+      margin: 0 0 10px;
+      padding: 9px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.75rem;
+      line-height: 1.45;
+      overflow-x: auto;
+      white-space: pre-wrap;
+    }
+    .hitl-inspector-label {
+      display: block;
+      font-size: 0.77rem;
+      font-weight: 700;
+      color: var(--muted);
+      margin-bottom: 5px;
+    }
+    .hitl-inspector {
+      width: 100%;
+      box-sizing: border-box;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-family: ui-monospace, Consolas, monospace;
+      font-size: 0.75rem;
+      line-height: 1.45;
+    }
     .sim-result {
       margin-top: 12px;
       background: var(--surface);
@@ -607,7 +661,8 @@
 
         <div id="simBox" class="sim-box">
           <h4>▶ 안전 실행 &amp; HITL 승인 흐름 시뮬레이션</h4>
-          <p style="margin:0 0 8px;font-size:0.78rem;color:var(--subtle);">테스트 입력 (에이전트에 전달할 한국어 작업 · 논문 초록 예시)</p>
+          <p style="margin:0 0 6px;font-size:0.78rem;color:var(--subtle);">원클릭 스타터 프롬프트 또는 직접 입력으로 안전 실행을 테스트하세요</p>
+          <div id="starterChips" class="starter-chips"></div>
           <div class="sim-row">
             <input id="simInput" type="text" placeholder="에이전트에게 전달할 작업 입력을 적어보세요" />
             <button class="btn" id="copySampleBtn" type="button" title="원클릭 샘플 프롬프트 복사">📋 샘플 복사</button>
@@ -622,11 +677,16 @@
             <div id="simStepLog" class="sim-log"></div>
           </div>
           <div id="hitlGate" class="hitl-gate hidden">
-            <h5>⏸️ 사용자 승인 대기 중 (Human-in-the-Loop)</h5>
+            <h5>⏸️ 도구 호출(Tool Call) 파라미터 사전 승인 (HITL)</h5>
             <p id="hitlText"></p>
+            <pre id="hitlParamsView" class="hitl-params"></pre>
+            <div id="inspectorWrap" class="hidden">
+              <label class="hitl-inspector-label" for="hitlInspector">🔎 1단계 중간 데이터 인스펙터 (직접 수정 후 다음 단계로 전달 가능)</label>
+              <textarea id="hitlInspector" class="hitl-inspector" rows="3"></textarea>
+            </div>
             <div class="sim-row">
-              <button class="btn ok" id="hitlApproveBtn">✅ 승인 후 계속 실행</button>
-              <button class="btn danger" id="hitlAbortBtn">🛑 작업 중단</button>
+              <button class="btn ok" id="hitlApproveBtn">✅ 허용 후 계속 실행</button>
+              <button class="btn danger" id="hitlAbortBtn">🛑 거부 · 작업 중단</button>
             </div>
           </div>
           <div id="simResult" class="sim-result hidden"></div>
@@ -717,10 +777,10 @@
     <!-- VIEW 3: REPORT -->
     <section id="view-report" class="hidden">
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong>87 / 87</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong>92 / 92</strong><span><code>node agent-validator/test.js</code> 실측</span></div>
         <div class="kpi"><small>악성·위반 탐지율</small><strong>100.0%</strong><span>벤치마크 24건 (TP=18, FN=0)</span></div>
         <div class="kpi"><small>정상 에이전트 오탐률</small><strong>0.0%</strong><span>저장소 5종 포함 정상 6건 (FP=0)</span></div>
-        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.503 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
+        <div class="kpi"><small>평균 검증 응답 시간</small><strong>0.530 ms</strong><span>SRS 기준(&lt; 1,000 ms) 충족</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 18px;">
@@ -768,6 +828,11 @@
         title: "📄 학술 논문 요약 도구",
         sub: "TOOL · LOW · Local-First SLM",
         defaultInput: "초거대 언어모델(LLM) 에이전트의 안전한 실행을 위해서는 실행 중 실시간 가드레일과 최소 권한 샌드박스 격리가 필수적이다.",
+        starterPrompts: [
+          "논문 초록 핵심 결론 3줄 요약해 줘",
+          "실험 방법론과 한계점만 뽑아 정리해 줘",
+          "비전공자도 이해하기 쉽게 발표 대본으로 바꿔 줘"
+        ],
         manifest: {
           id: "paper_summarizer",
           agentName: "학술 논문 요약 도구",
@@ -790,6 +855,11 @@
         title: "💳 예약·결제 정책 분석 파이프라인",
         sub: "AGENTIC · CRITICAL · 사용자 승인 필수",
         defaultInput: "학회 항공권 450,000원 자동 예약 및 결제 진행 요청",
+        starterPrompts: [
+          "학회 항공권 450,000원 자동 예약 및 결제 진행 요청",
+          "내일 오후 2시 연구실 미팅 캘린더 일정 등록해 줘",
+          "외부 API 호출 전 리스크 점검만 Dry-Run으로 해 줘"
+        ],
         manifest: {
           id: "policy_risk_analyzer",
           name: "예약 및 결제 검증 파이프라인",
@@ -973,6 +1043,7 @@
           [`위험도: ${norm.riskLevel}`, riskCls],
           [`HITL 승인: ${norm.requiresConfirmation ? "필수" : "자동 허용"}`, norm.requiresConfirmation ? "warn" : "ok"],
           [`권한 모델: ${norm.guardrails.defaultDeny ? "Default-Deny · 격리" : "기본"}`, "gray"],
+          [`독립 신원: ${norm.agentIdentity.principalId}`, "gray"],
           [`모델 규격: ${norm.executionLimits.preferLocalLlm ? `SLM (${norm.slmProfile.quantization})` : "클라우드 폴백"}`, "gray"],
           [`표준 호환: ${norm.capabilities.webMcpCompatible ? "WebMCP / MCP" : "MCP"}`, "blue"],
           ...(res.qualityReport ? [[`품질 등급: ${res.qualityReport.grade} (${res.qualityReport.score}점)`, res.qualityReport.score >= 80 ? "ok" : "warn"]] : [])
@@ -1006,6 +1077,18 @@
         lastPkg = AgentValidator.buildDownloadPackage(sc.manifest, sc.code);
         document.getElementById("codeHashView").textContent = lastPkg.integrity.codeHash;
         document.getElementById("pkgHashView").textContent = lastPkg.integrity.packageHash;
+        const chipsEl = document.getElementById("starterChips");
+        chipsEl.innerHTML = "";
+        const prompts = sc.starterPrompts || [sc.defaultInput || "샘플 작업을 요약해 주세요"];
+        prompts.forEach((pText) => {
+          const cBtn = document.createElement("button");
+          cBtn.type = "button";
+          cBtn.className = "starter-chip";
+          cBtn.textContent = `💬 ${pText.length > 26 ? `${pText.slice(0, 26)}...` : pText}`;
+          cBtn.title = pText;
+          cBtn.onclick = () => { simInputEl.value = pText; };
+          chipsEl.appendChild(cBtn);
+        });
         integrityStatusPill.className = "pill ok";
         integrityStatusPill.textContent = "SHA-256 검증 완료";
         integrityNote.textContent = `Schema v${lastPkg.schemaVersion} 규격으로 봉인되어 실행 전 변조 여부를 즉시 검증합니다.`;
@@ -1095,11 +1178,41 @@
         if (lastPkg.agent.requiresConfirmation) {
           setSimProgress(
             80,
-            "③ 사용자 승인 대기 (HITL)",
-            `[3/4] 위험도 ${lastPkg.riskLevel} · 외부 도구 포함으로 사용자 승인 대기 중`
+            "③ 도구 호출 파라미터 승인 대기 (HITL)",
+            `[3/4] 위험도 ${lastPkg.riskLevel} · 호출 도구/전달 인자 검토 대기 중`
           );
+          const idInfo = lastPkg.agent.agentIdentity || { principalId: `agent:${lastPkg.agent.id}`, scopedWorkspace: `sandbox/${lastPkg.agent.id}` };
+          const targetTools = (lastPkg.agenticBinding && lastPkg.agenticBinding.mcpServers && lastPkg.agenticBinding.mcpServers.length > 0)
+            ? lastPkg.agenticBinding.mcpServers
+            : ((lastPkg.agenticBinding && lastPkg.agenticBinding.requiredTools) || [lastPkg.agent.id]);
+          const callPreview = {
+            principalId: idInfo.principalId,
+            scopedWorkspace: idInfo.scopedWorkspace,
+            inheritUserRootPermissions: idInfo.inheritUserRootPermissions,
+            targetTools,
+            arguments: {
+              task: input,
+              dryRunFirst: Boolean(lastPkg.agent.guardrails && lastPkg.agent.guardrails.dryRunSupported)
+            }
+          };
           document.getElementById("hitlText").textContent =
-            `[${lastPkg.agent.name}]가 외부 도구를 포함해 '${input}' 작업을 실행하려 합니다. 위험도 등급은 ${lastPkg.riskLevel}입니다. 내용을 확인하신 뒤 승인해 주세요.`;
+            `[${lastPkg.agent.name}]가 아래 독립 신원 및 파라미터로 외부 도구를 호출하려 합니다. 인자 값을 확인한 뒤 허용 또는 거부해 주세요.`;
+          document.getElementById("hitlParamsView").textContent = JSON.stringify(callPreview, null, 2);
+
+          const inspectorWrap = document.getElementById("inspectorWrap");
+          const inspectorEl = document.getElementById("hitlInspector");
+          if (lastPkg.agenticBinding && Array.isArray(lastPkg.agenticBinding.pipelineSteps) && lastPkg.agenticBinding.pipelineSteps.length >= 2) {
+            inspectorEl.value = JSON.stringify({
+              step1Source: lastPkg.agenticBinding.pipelineSteps[0].agentId || "step_1",
+              parsedRequest: input,
+              riskAssessment: lastPkg.riskLevel,
+              proceedAction: "external_tool_call"
+            }, null, 2);
+            inspectorWrap.classList.remove("hidden");
+          } else {
+            inspectorWrap.classList.add("hidden");
+            inspectorEl.value = "";
+          }
           hitlGateEl.classList.remove("hidden");
         } else {
           setSimProgress(
@@ -1121,11 +1234,17 @@
     document.getElementById("hitlApproveBtn").onclick = () => {
       hitlGateEl.classList.add("hidden");
       const input = simInputEl.value.trim() || "샘플 입력";
-      setSimProgress(100, "④ 사용자 승인 후 완료", "[4/4] 사용자 승인 감사 로그 기록 및 샌드박스 실행 완료");
+      const inspectorWrap = document.getElementById("inspectorWrap");
+      const inspectedPayload = (!inspectorWrap.classList.contains("hidden"))
+        ? document.getElementById("hitlInspector").value.trim()
+        : null;
+      setSimProgress(100, "④ 사용자 승인 후 완료", "[4/4] 파라미터 승인 · 감사 로그 기록 및 샌드박스 실행 완료");
       simResultEl.textContent =
-        `✅ [사용자 승인(HITL) 확인 후 실행 완료]\n` +
+        `✅ [도구 호출 파라미터 승인(HITL) 확인 후 실행 완료]\n` +
+        `- 독립 신원: ${lastPkg.agent.agentIdentity?.principalId || `agent:${lastPkg.agent.id}`} (루트 권한 상속 차단)\n` +
         `- 승인 기록: auditPolicy.logApprovals = true (감사 로그 저장됨)\n` +
-        `- 격리 환경: sandboxRequired = true\n` +
+        `- 격리 환경: sandboxRequired = true · workspace = ${lastPkg.agent.agentIdentity?.scopedWorkspace || "sandbox"}\n` +
+        (inspectedPayload ? `- 인스펙터 편집 후 전달 데이터:\n${inspectedPayload}\n` : "") +
         `- 처리 내용: "${input}" 작업이 사용자 최종 승인 하에 안전하게 완료되었습니다.`;
       simResultEl.classList.remove("hidden");
     };

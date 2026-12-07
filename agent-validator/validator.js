@@ -502,6 +502,14 @@ export class AgentValidator {
                 : "AI 에이전트 출력의 정확성과 최종 활용 책임은 사용자 확인에 따릅니다."
         };
 
+        const agentIdentity = {
+            principalId: `agent:${manifest.id}`,
+            inheritUserRootPermissions: false,
+            scopedWorkspace: `sandbox/${manifest.id}`,
+            delegatedPermissions: rawPermissions.length > 0 ? rawPermissions : ["read_only"],
+            isolationLevel: riskLevel === RiskLevel.CRITICAL ? "strict-ephemeral" : "scoped-sandbox"
+        };
+
         const normalizedManifest = {
             id: manifest.id,
             name: agentName,
@@ -523,6 +531,7 @@ export class AgentValidator {
             requiresConfirmation: requiresConfirmation,
             executionLimits: executionLimits,
             guardrails: guardrails,
+            agentIdentity: agentIdentity,
             auditPolicy: auditPolicy,
             monitoringPolicy: monitoringPolicy,
             cachePolicy: cachePolicy,
@@ -980,6 +989,7 @@ export class AgentValidator {
                 requiresConfirmation: norm.requiresConfirmation,
                 executionLimits: norm.executionLimits,
                 guardrails: norm.guardrails,
+                agentIdentity: norm.agentIdentity,
                 auditPolicy: norm.auditPolicy,
                 monitoringPolicy: norm.monitoringPolicy,
                 cachePolicy: norm.cachePolicy,
@@ -1085,6 +1095,7 @@ export class AgentValidator {
                 requiresConfirmation: pkg.agent.requiresConfirmation,
                 executionLimits: pkg.agent.executionLimits,
                 guardrails: pkg.agent.guardrails,
+                agentIdentity: pkg.agent.agentIdentity,
                 auditPolicy: pkg.agent.auditPolicy,
                 monitoringPolicy: pkg.agent.monitoringPolicy,
                 cachePolicy: pkg.agent.cachePolicy,

@@ -625,5 +625,37 @@ console.log("\n🧪 [Test 23] 사후 거버넌스 Kill Switch (ID/해시 긴급 
     assert(notRevoked.valid === true, "Kill Switch 목록에 없는 정상 패키지는 무결성 통과");
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 24: 에이전트 독립 신원(Agent Identity) 최소 권한 경계 검증
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 24] 에이전트 독립 신원(Agent Identity) 규격");
+{
+    const idManifest = {
+        id: "scoped_file_reader",
+        name: "작업폴더 전용 요약기",
+        version: "1.0.0",
+        description: "사용자 루트 권한을 상속하지 않고 지정 폴더만 읽는 테스트 도구",
+        license: "MIT",
+        permissions: ["fs:read_workspace"]
+    };
+    const idCode = `def run(text):\n    return {"summary": text[:40]}`;
+
+    const pkg = AgentValidator.buildDownloadPackage(idManifest, idCode);
+    const identity = pkg.agent.agentIdentity;
+    assert(identity && identity.principalId === "agent:scoped_file_reader", "에이전트 독립 신원(principalId) 생성 확인");
+    assert(identity.inheritUserRootPermissions === false, "사용자 루트 권한 상속 차단(inheritUserRootPermissions=false)");
+    assert(identity.scopedWorkspace === "sandbox/scoped_file_reader", "작업공간 격리 경로(scopedWorkspace) 부여 확인");
+    assert(
+        Array.isArray(identity.delegatedPermissions) && identity.delegatedPermissions.includes("fs:read_workspace"),
+        "위임된 최소 권한(delegatedPermissions) 반영 확인"
+    );
+
+    const dtoWithMeta = AgentValidator.toBackendPayload(idManifest, idCode, { includeMetadata: true });
+    assert(
+        dtoWithMeta.part3Metadata.agentIdentity && dtoWithMeta.part3Metadata.agentIdentity.principalId === "agent:scoped_file_reader",
+        "백엔드 확장 메타데이터(part3Metadata)에도 agentIdentity 포함 확인"
+    );
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);
