@@ -725,5 +725,24 @@ console.log("\n🧪 [Test 26] 1번 웹 프론트(app.js readForm) 연동 어댑�
     assert(gplRes.success === false && gplRes.stage === "STRUCTURE", "웹 폼 라이선스 필드(AGPL/GPL-3.0) 카피레프트 차단");
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 27: 4번 커넥터 예약 에이전트 ID(list_agents, refresh_agents) 차단
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 27] 커넥터 시스템 예약 ID 차단 검증");
+{
+    for (const reservedId of ["list_agents", "refresh_agents"]) {
+        const res = AgentValidator.inspect({
+            id: reservedId,
+            name: "예약어 충돌 테스트",
+            description: "커넥터 시스템 예약 ID 충돌 테스트용 에이전트",
+            type: "TOOL"
+        }, "def run(t):\n    return t");
+        assert(
+            res.success === false && res.stage === "STRUCTURE",
+            `커넥터 예약 ID('${reservedId}') 1단계 구조 검사 차단`
+        );
+    }
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);

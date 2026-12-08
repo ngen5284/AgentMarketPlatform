@@ -11,7 +11,8 @@ import {
     AgentValidator,
     BLOCKED_CALLS,
     BLOCKED_MACRO_MODULES,
-    BLOCKED_SECURITY_MODULES
+    BLOCKED_SECURITY_MODULES,
+    RESERVED_AGENT_IDS
 } from "./validator.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -125,6 +126,18 @@ if (!fs.existsSync(securityPyPath)) {
             ? `Python BLOCKED_CALLS ${pyCalls.length}종이 JS BLOCKED_CALLS에 100% 포함됨`
             : `JS validator.js에 누락된 Python BLOCKED_CALLS 발견: ${missingInJsCalls.join(", ")}`
     );
+
+    const agentManagerPyPath = path.join(repoRoot, "connector", "agent_manager.py");
+    if (fs.existsSync(agentManagerPyPath)) {
+        const amPy = fs.readFileSync(agentManagerPyPath, "utf-8");
+        const missingReserved = RESERVED_AGENT_IDS.filter(rid => !amPy.includes(`"${rid}"`));
+        check(
+            missingReserved.length === 0,
+            missingReserved.length === 0
+                ? `커넥터 예약 ID(${RESERVED_AGENT_IDS.join(", ")}) 차단 규칙 일치`
+                : `커넥터 예약 ID 불일치: ${missingReserved.join(", ")}`
+        );
+    }
 }
 
 console.log(`\n📊 [크로스 파트 통합 검증 결과] ${passed} / ${passed + failed} 통과\n`);

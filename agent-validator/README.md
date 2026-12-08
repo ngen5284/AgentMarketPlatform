@@ -60,7 +60,7 @@ flowchart TD
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (26개 시나리오 · 100건 검증)
+# 1. 종합 단위 테스트 실행 (27개 시나리오 · 102건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (agents/ 전체 + 백엔드 DTO + Python 보안 룰 동기화)

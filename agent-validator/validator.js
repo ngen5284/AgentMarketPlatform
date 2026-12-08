@@ -241,6 +241,12 @@ export const BLOCKED_COPYLEFT_LICENSES = [
     "SSPL"
 ];
 
+// 5. [4번 커넥터 동기화] 시스템 예약 에이전트 ID 차단 목록 (connector/agent_manager.py 일치)
+export const RESERVED_AGENT_IDS = [
+    "list_agents",
+    "refresh_agents"
+];
+
 export class AgentValidator {
     /**
      * [1단계] 구조 검사 (Structure Validation)
@@ -263,6 +269,8 @@ export class AgentValidator {
             errors.push("에이전트 ID('id')가 누락되었거나 문자열이 아닙니다.");
         } else if (!/^[A-Za-z0-9_-]+$/.test(manifest.id)) {
             errors.push("에이전트 ID는 영문, 숫자, 하이픈(-), 밑줄(_)만 허용됩니다.");
+        } else if (RESERVED_AGENT_IDS.includes(manifest.id)) {
+            errors.push(`[예약 ID 차단] '${manifest.id}'는 로컬 커넥터 시스템 예약 ID이므로 사용할 수 없습니다.`);
         }
 
         const agentName = manifest.name || manifest.agentName;
