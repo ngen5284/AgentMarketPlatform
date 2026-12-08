@@ -60,7 +60,7 @@ flowchart TD
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (24개 시나리오 · 92건 검증)
+# 1. 종합 단위 테스트 실행 (26개 시나리오 · 100건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (agents/ 전체 + 백엔드 DTO + Python 보안 룰 동기화)
@@ -85,11 +85,11 @@ python -m http.server 5500
 ## 🤝 다른 파트 조원 연동 방법
 
 ### 1번 조원 (웹 프론트엔드)
-사용자가 마켓에 에이전트를 업로드할 때 브라우저에서 즉시 유효성을 검사할 수 있습니다:
+사용자가 마켓에 에이전트를 업로드할 때 브라우저에서 즉시 유효성을 검사할 수 있습니다(`app.js readForm()` 결과는 `inspectAgentHubForm()`으로 바로 전달 가능):
 ```javascript
 import { AgentValidator } from "../agent-validator/validator.js";
 
-const result = AgentValidator.inspect(manifest, code);
+const result = AgentValidator.inspectAgentHubForm(readForm(), code);
 if (!result.success) {
     alert(`업로드 반려: ${result.summary}`);
 }

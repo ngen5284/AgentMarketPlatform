@@ -63,6 +63,17 @@ if (fs.existsSync(codePath)) {
     code = fs.readFileSync(codePath, "utf-8");
 }
 
+const reqPath = path.join(agentDir, "requirements.txt");
+if (!manifest.dependencies && !manifest.requirements && fs.existsSync(reqPath)) {
+    const reqLines = fs.readFileSync(reqPath, "utf-8")
+        .split(/\r?\n/)
+        .map(line => line.trim())
+        .filter(line => line && !line.startsWith("#"));
+    if (reqLines.length > 0) {
+        manifest = { ...manifest, requirements: reqLines };
+    }
+}
+
 const result = AgentValidator.inspect(manifest, code);
 
 if (!result.success) {
@@ -121,6 +132,16 @@ console.log(`- 사람 승인 필수 여부: ${result.structure.normalizedManifes
 console.log(`- 격리 샌드박스 필수: ${result.structure.normalizedManifest.guardrails.sandboxRequired ? "예" : "아니오"}`);
 if (result.structure.normalizedManifest.requiredTools.length > 0) {
     console.log(`- 요구 도구 목록: ${result.structure.normalizedManifest.requiredTools.join(", ")}`);
+}
+const allWarnings = [
+    ...(result.structure.warnings || []),
+    ...(result.security?.warnings || [])
+];
+if (allWarnings.length > 0) {
+    console.log("- 권고/경고 사항:");
+    for (const w of allWarnings) {
+        console.log(`  · ${w}`);
+    }
 }
 console.log("\n========================================================\n");
 process.exit(0);

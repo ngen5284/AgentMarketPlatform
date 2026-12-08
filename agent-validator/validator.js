@@ -5,7 +5,7 @@
  *    - TOOL (도구형): inputSchema, outputSchema, entrypoint, run()
  *    - AGENTIC (에이전틱 AI): prompt, requiredTools, modelRecommendation
  * 
- * 2. 2단계 검증 파이프라인:
+ * 2. 3단계 검증 파이프라인:
  *    - 1단계: 구조 및 스키마 검사 (Structure Validation)
  *    - 2단계: 코드 보안 및 규제 준수 검사 (Security & Compliance - 피클 사태 방지 매크로 차단)
  *    - 3단계: 프롬프트 보안 검사 (Prompt Injection & Jailbreak Defense)
@@ -100,23 +100,42 @@ export const RiskLevel = {
     CRITICAL: "CRITICAL"  // 결제, 예약, 개인정보, 외부 API 통신 (Human-in-the-Loop 승인 필수)
 };
 
-// 1. 시스템 파괴 위험 함수 (Critical Blocks)
+// 1. 시스템 파괴 위험 함수 (Critical Blocks — connector/security.py BLOCKED_CALLS와 동기화)
 export const BLOCKED_CALLS = [
-    "eval(",
-    "exec(",
-    "compile(",
-    "__import__(",
+    "eval",
+    "exec",
+    "compile",
+    "__import__",
     "os.system",
     "os.popen",
     "subprocess.run",
     "subprocess.Popen",
     "subprocess.call",
+    "subprocess.check_call",
     "subprocess.check_output",
+    "subprocess.getoutput",
+    "subprocess.getstatusoutput",
     "pty.spawn",
-    "ctypes.",
+    "ctypes.CDLL",
+    "ctypes.PyDLL",
+    "ctypes.WinDLL",
+    "ctypes.OleDLL",
+    "pickle.load",
     "pickle.loads",
     "marshal.loads",
     "importlib.import_module"
+];
+
+// 1-0. 위험 함수 단일 임포트/모듈 별칭(from ... import / import ... as) 우회 패턴
+export const BLOCKED_IMPORT_BYPASS_PATTERNS = [
+    {
+        label: "위험 함수 직접 임포트 우회(from ... import)",
+        regex: /(?:^|\n|;)\s*from\s+(?:os|subprocess|pty|ctypes|pickle|marshal|importlib)\s+import\s+[^\n]*(?:\bsystem\b|\bpopen\b|\bPopen\b|\brun\b|\bcall\b|\bcheck_call\b|\bcheck_output\b|\bgetoutput\b|\bgetstatusoutput\b|\bspawn\b|\bCDLL\b|\bPyDLL\b|\bWinDLL\b|\bOleDLL\b|\bload\b|\bloads\b|\bimport_module\b)/m
+    },
+    {
+        label: "위험 시스템 모듈 별칭 임포트(import ... as)",
+        regex: /(?:^|\n|;)\s*import\s+(?:subprocess|pty|ctypes|pickle|marshal)\s+as\b/m
+    }
 ];
 
 // 1-1. [비인간 아이덴티티(NHI) 보안 기사 반영] 하드코딩된 API 키/자격증명 패턴
@@ -262,12 +281,13 @@ export class AgentValidator {
             }
         }
 
-        if (Array.isArray(manifest.dependencies)) {
-            for (const dep of manifest.dependencies) {
-                const depStr = String(dep).trim();
-                if (depStr && !/(==|>=|<=|~=|\^|@)/.test(depStr)) {
-                    warnings.push(`[공급망 권고] 의존성('${depStr}')의 버전을 고정(예: ${depStr}==1.0.0)하는 것을 권장합니다.`);
-                }
+        const rawDeps = Array.isArray(manifest.dependencies)
+            ? manifest.dependencies
+            : (Array.isArray(manifest.requirements) ? manifest.requirements : []);
+        for (const dep of rawDeps) {
+            const depStr = String(dep).trim();
+            if (depStr && !/(==|>=|<=|~=|\^|@)/.test(depStr)) {
+                warnings.push(`[공급망 권고] 의존성('${depStr}')의 버전을 고정(예: ${depStr}==1.0.0)하는 것을 권장합니다.`);
             }
         }
 
@@ -602,11 +622,23 @@ export class AgentValidator {
             warnings.push("환경변수 접근(os.environ/getenv)이 감지되었습니다. 필요한 키만 최소한으로 참조하는지 확인하세요.");
         }
 
-        // 1. 악성 시스템 호출 검사
+        // 1. 악성 시스템 호출 검사 (괄호 공백·줄바꿈·단어 경계·별칭 임포트 우회 포함)
         for (const pattern of BLOCKED_CALLS) {
-            if (code.includes(pattern)) {
+            const callRegex = new RegExp(`\\b${pattern.replace(/\./g, "\\s*\\.\\s*")}\\s*\\(`);
+            if (callRegex.test(code)) {
                 blockedReasons.push(`[보안 차단] 위험한 시스템/동적 실행 코드 감지: '${pattern}'`);
             }
+        }
+        if (/\bctypes\.[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(code) && !blockedReasons.some(r => r.includes("ctypes."))) {
+            blockedReasons.push("[보안 차단] 위험한 FFI/동적 라이브러리 호출 감지: 'ctypes.*'");
+        }
+        for (const bypass of BLOCKED_IMPORT_BYPASS_PATTERNS) {
+            if (bypass.regex.test(code)) {
+                blockedReasons.push(`[보안 차단 - 우회 방지] ${bypass.label}가 감지되었습니다.`);
+            }
+        }
+        if (/\byaml\.load\s*\(/.test(code) && !/Loader\s*=\s*(?:yaml\.)?C?SafeLoader\b/.test(code)) {
+            warnings.push("비안전 yaml.load() 호출이 감지되었습니다. yaml.safe_load() 사용을 권장합니다.");
         }
 
         // 2. 피클 사태 방지: 비인가 매크로/스크래핑 라이브러리 검출
@@ -1104,6 +1136,52 @@ export class AgentValidator {
         }
 
         return payload;
+    }
+
+    /**
+     * [1번 파트 웹 프론트엔드 연동 브릿지]
+     * 웹화면(app.js readForm() 구조)을 표준 매니페스트로 변환해 3단계 검증 수행
+     */
+    static inspectAgentHubForm(form = {}, code = "", options = {}) {
+        const f = (form && typeof form === "object") ? form : {};
+        const reqTools = Array.isArray(f.requiredTools) ? f.requiredTools : [];
+        const inferredType = f.type
+            ? String(f.type).toUpperCase()
+            : (reqTools.length > 0 ? AgentType.AGENTIC : AgentType.TOOL);
+        const combinedDescription = [f.summary, f.description]
+            .filter(v => typeof v === "string" && v.trim())
+            .join("\n");
+
+        const parseSchema = (objVal, textVal) => {
+            if (objVal && typeof objVal === "object") return objVal;
+            if (typeof textVal === "string" && textVal.trim()) {
+                try {
+                    return JSON.parse(textVal);
+                } catch {
+                    return textVal;
+                }
+            }
+            return undefined;
+        };
+
+        const manifest = {
+            id: f.id,
+            agentName: f.name || f.agentName,
+            version: f.version,
+            description: combinedDescription,
+            type: inferredType,
+            prompt: f.prompt,
+            inputSchema: parseSchema(f.inputSchemaObj, f.inputSchemaText || f.inputSchema),
+            outputSchema: parseSchema(f.outputSchemaObj, f.outputSchemaText || f.outputSchema),
+            requiredTools: reqTools,
+            modelRecommendation: f.requiredModel || undefined,
+            browserSupport: Boolean(f.browserSupport),
+            mcpSupport: f.mcpSupport !== undefined ? Boolean(f.mcpSupport) : true,
+            license: f.license || undefined,
+            skills: f.skills
+        };
+
+        return this.inspect(manifest, code, options);
     }
 
     /**

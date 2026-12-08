@@ -9,6 +9,7 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
     AgentValidator,
+    BLOCKED_CALLS,
     BLOCKED_MACRO_MODULES,
     BLOCKED_SECURITY_MODULES
 } from "./validator.js";
@@ -111,6 +112,18 @@ if (!fs.existsSync(securityPyPath)) {
         missingInPy.length === 0
             ? `Python BLOCKED_MODULES와 JS 차단 모듈 ${expectedModules.length}종 100% 일치`
             : `Python security.py 누락 모듈 발견: ${missingInPy.join(", ")}`
+    );
+
+    const callsBlockMatch = pySource.match(/BLOCKED_CALLS\s*=\s*\{([\s\S]*?)\}/);
+    const pyCalls = callsBlockMatch
+        ? Array.from(callsBlockMatch[1].matchAll(/"([^"]+)"/g)).map(m => m[1])
+        : [];
+    const missingInJsCalls = pyCalls.filter(c => !BLOCKED_CALLS.includes(c));
+    check(
+        pyCalls.length > 0 && missingInJsCalls.length === 0,
+        missingInJsCalls.length === 0
+            ? `Python BLOCKED_CALLS ${pyCalls.length}종이 JS BLOCKED_CALLS에 100% 포함됨`
+            : `JS validator.js에 누락된 Python BLOCKED_CALLS 발견: ${missingInJsCalls.join(", ")}`
     );
 }
 
