@@ -24,12 +24,16 @@ dependencies {
     implementation 'org.springframework.boot:spring-boot-starter-web' // REST API와 내장 웹 서버 구성에 사용
     implementation 'org.springframework.boot:spring-boot-starter-data-jpa' // JPA 기반 DB 저장과 조회에 사용
     implementation 'org.springframework.boot:spring-boot-starter-validation' // 요청 DTO의 Validation Annotation 검사에 사용
+    implementation 'org.springframework.boot:spring-boot-starter-mail' // Gmail SMTP 이메일 발송에 사용
+    implementation 'org.springframework.boot:spring-boot-starter-security'
+    implementation 'org.springframework.boot:spring-boot-starter-security-oauth2-client'
 
     runtimeOnly 'com.mysql:mysql-connector-j' // 실행 시 Spring Boot와 MySQL 데이터베이스를 연결하는 JDBC Driver
 
     testImplementation 'org.springframework.boot:spring-boot-starter-test' // Spring Boot 통합 테스트와 JUnit 테스트 기능에 사용
     // Spring Boot 4에서는 MockMvc 테스트 지원이 별도 모듈로 분리되어 있다.
     testImplementation 'org.springframework.boot:spring-boot-starter-webmvc-test' // 실제 서버 없이 HTTP API를 검증하는 MockMvc 테스트에 사용
+    testImplementation 'org.springframework.security:spring-security-test'
     testRuntimeOnly 'com.h2database:h2' // 테스트 실행 중 MySQL 대신 사용할 인메모리 데이터베이스
 }
 

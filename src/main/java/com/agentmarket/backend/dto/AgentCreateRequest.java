@@ -28,7 +28,7 @@ public class AgentCreateRequest { // 새로운 Agent 등록 요청의 JSON 데�
     // 필수 입력이며 최대 30자, 1.0.0과 같은 숫자 3단계 형식만 허용
     @NotBlank(message = "version은 필수입니다.")
     @Size(max = 30, message = "version은 최대 30자까지 입력할 수 있습니다.")
-    @Pattern(regexp = "^\\d+\\.\\d+\\.\\d+$", message = "version은 1.0.0과 같은 숫자 3단계 형식이어야 합니다.")
+    @Pattern(regexp = "^(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)\\.(0|[1-9][0-9]*)$", message = "version은 선행 0이 없는 숫자 3단계 형식이어야 합니다.")
     private String version;
 
     // Agent의 기능과 용도를 설명하는 내용
