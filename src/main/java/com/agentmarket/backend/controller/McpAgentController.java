@@ -11,6 +11,7 @@ import org.springframework.web.bind.annotation.RequestMapping; // Controller의 
 import org.springframework.web.bind.annotation.RestController; // 해당 클래스를 REST API Controller로 지정
 
 import java.util.List; // 여러 Agent 정보를 목록 형태로 반환하기 위해 사용
+import org.springframework.security.core.Authentication;
 
 @RestController // 이 클래스를 Spring REST Controller로 등록
 @RequestMapping("/api/mcp/agents") // 이 Controller의 기본 API 경로를 /api/mcp/agents로 지정
@@ -27,7 +28,8 @@ public class McpAgentController { // MCP 지원 Agent 조회 API를 처리하는
     // Response: List<AgentSummaryResponse> - MCP 지원 Agent 요약 정보 목록 반환
     // HTTP 상태 코드: 200 OK
     @GetMapping
-    public ResponseEntity<List<AgentSummaryResponse>> getMcpSupportedAgents() {
-        return ResponseEntity.ok(agentService.getMcpSupportedAgents());
+    public ResponseEntity<List<AgentSummaryResponse>> getMcpSupportedAgents(Authentication authentication) {
+        Long actorId = authentication != null && authentication.getPrincipal() instanceof Long id ? id : null;
+        return ResponseEntity.ok(agentService.getMcpSupportedAgents(actorId));
     }
 }

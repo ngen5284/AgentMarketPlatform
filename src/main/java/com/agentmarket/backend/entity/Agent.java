@@ -12,13 +12,22 @@ import jakarta.persistence.OrderColumn; // Tool 목록의 저장 순서를 유�
 import jakarta.persistence.PrePersist; // Entity가 처음 저장되기 직전에 실행할 메서드를 지정하기 위해 사용
 import jakarta.persistence.PreUpdate; // Entity가 수정되기 직전에 실행할 메서드를 지정하기 위해 사용
 import jakarta.persistence.Table; // Entity와 연결할 DB 테이블 이름을 지정하기 위해 사용
+import jakarta.persistence.ManyToOne;
+import jakarta.persistence.ForeignKey;
+import jakarta.persistence.Index;
+import jakarta.persistence.OneToMany;
+import jakarta.persistence.CascadeType;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import org.hibernate.annotations.Check;
 
 import java.time.LocalDateTime; // Agent의 생성 시각과 마지막 수정 시각을 저장하기 위해 사용
 import java.util.ArrayList; // Tool 목록을 비어 있는 변경 가능한 목록으로 초기화하기 위해 사용
 import java.util.List; // Agent 실행에 필요한 여러 Tool 이름을 순서대로 관리하기 위해 사용
 
 @Entity // 이 클래스를 JPA가 관리하고 DB에 저장할 Entity로 지정
-@Table(name = "agents") // Agent 정보를 저장하는 agents 테이블과 연결
+@Check(constraints = "download_count >= 0")
+@Table(name = "agents", indexes = @Index(name = "idx_agents_owner", columnList = "owner_id"))
 public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 관리하는 Entity 클래스
 
     // Agent를 고유하게 구분하는 Primary Key
@@ -26,6 +35,16 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
     @Id
     @Column(length = 100, nullable = false, updatable = false)
     private String id;
+
+    // 기존 행을 먼저 이관할 수 있도록 DB 컬럼은 nullable로 추가한다.
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "owner_id", foreignKey = @ForeignKey(name = "fk_agents_owner"))
+    private User owner;
+
+    // 기존 행도 DB 기본값으로 PUBLIC을 사용한다.
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 16, columnDefinition = "varchar(16) default 'PUBLIC'")
+    private AgentVisibility visibility = AgentVisibility.PUBLIC;
 
     // 사용자 화면에 표시할 Agent 이름을 agent_name 컬럼에 저장
     @Column(name = "agent_name", nullable = false, length = 200)
@@ -38,6 +57,19 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
     // Agent의 기능과 용도 설명을 길이 제한이 큰 TEXT 컬럼에 저장
     @Column(nullable = false, columnDefinition = "TEXT")
     private String description;
+
+    // 화면 표시용 이름·설명과 배포 당시의 불변 정보를 분리한다. 기존 행은 조회 시 기존 값으로 대체한다.
+    @Column(name = "release_agent_name", length = 200)
+    private String releaseAgentName;
+
+    @Column(name = "release_description", columnDefinition = "TEXT")
+    private String releaseDescription;
+
+    @Column(name = "released_at")
+    private LocalDateTime releasedAt;
+
+    @OneToMany(mappedBy = "agent", cascade = CascadeType.REMOVE)
+    private List<AgentVersion> archivedVersions = new ArrayList<>();
 
     // Agent 실행 시 모델에 전달할 Prompt를 TEXT 컬럼에 저장
     @Column(nullable = false, columnDefinition = "TEXT")
@@ -78,6 +110,20 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
     @Column(nullable = false, length = 100)
     private String author;
 
+    // 기존 Agent 행과의 호환을 위해 파일 메타데이터는 nullable로 둔다.
+    @Column(name = "package_storage_key", length = 64)
+    private String packageStorageKey;
+
+    @Column(name = "package_file_name", length = 255)
+    private String packageFileName;
+
+    @Column(name = "package_file_size")
+    private Long packageFileSize;
+
+    // 기존 행도 0부터 시작하도록 DB 기본값을 지정하고, 클라이언트 수정용 Setter는 제공하지 않는다.
+    @Column(name = "download_count", nullable = false, columnDefinition = "BIGINT DEFAULT 0")
+    private Long downloadCount = 0L;
+
     // Agent가 처음 DB에 저장된 시각이며 이후에는 변경하지 않음
     @Column(name = "created_at", nullable = false, updatable = false)
     private LocalDateTime createdAt;
@@ -102,6 +148,7 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
         LocalDateTime now = LocalDateTime.now();
         this.createdAt = now;
         this.updatedAt = now;
+        if (this.downloadCount == null) this.downloadCount = 0L;
         if (this.requiredTools == null) {
             this.requiredTools = new ArrayList<>();
         }
@@ -117,6 +164,22 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
     // 고유 ID와 생성·수정 시각은 외부에서 임의로 바꾸지 않도록 Setter를 제공하지 않음
     public String getId() {
         return id;
+    }
+
+    public User getOwner() { return owner; }
+
+    public AgentVisibility getVisibility() { return visibility; }
+
+    public void changeVisibility(AgentVisibility visibility) {
+        if (visibility == null) throw new IllegalArgumentException("공개 범위가 필요합니다.");
+        this.visibility = visibility;
+    }
+
+    public void assignOwner(User owner) {
+        if (this.owner != null || owner == null) {
+            throw new IllegalStateException("Agent 소유권을 변경할 수 없습니다.");
+        }
+        this.owner = owner;
     }
 
     public String getAgentName() {
@@ -137,6 +200,16 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
 
     public String getDescription() {
         return description;
+    }
+
+    public String getReleaseAgentName() { return releaseAgentName == null ? agentName : releaseAgentName; }
+    public String getReleaseDescription() { return releaseDescription == null ? description : releaseDescription; }
+    public LocalDateTime getReleasedAt() { return releasedAt == null ? createdAt : releasedAt; }
+
+    public void setReleaseDetails(String name, String description, LocalDateTime releasedAt) {
+        this.releaseAgentName = name;
+        this.releaseDescription = description;
+        this.releasedAt = releasedAt;
     }
 
     public void setDescription(String description) {
@@ -205,6 +278,32 @@ public class Agent { // Agent의 전체 정보를 DB 테이블과 연결하여 �
 
     public void setAuthor(String author) {
         this.author = author;
+    }
+
+    public String getPackageStorageKey() {
+        return packageStorageKey;
+    }
+
+    public void setPackageStorageKey(String packageStorageKey) {
+        this.packageStorageKey = packageStorageKey;
+    }
+
+    public String getPackageFileName() {
+        return packageFileName;
+    }
+
+    public void setPackageFileName(String packageFileName) {
+        this.packageFileName = packageFileName;
+    }
+
+    public Long getPackageFileSize() {
+        return packageFileSize;
+    }
+
+    public long getDownloadCount() { return downloadCount == null ? 0L : downloadCount; }
+
+    public void setPackageFileSize(Long packageFileSize) {
+        this.packageFileSize = packageFileSize;
     }
 
     public LocalDateTime getCreatedAt() {

@@ -1,6 +1,8 @@
 // Agent 상세 조회, 등록 결과, 수정 결과를 반환하는 DTO 클래스
 package com.agentmarket.backend.dto;
 
+import com.agentmarket.backend.entity.AgentVisibility;
+
 import java.time.LocalDateTime; // Agent의 생성 시각과 마지막 수정 시각을 표현하기 위해 사용
 import java.util.List; // Agent 실행에 필요한 여러 Tool 이름을 목록으로 반환하기 위해 사용
 import java.util.Map; // 입력·출력 Schema를 JSON Object 형태로 반환하기 위해 사용
@@ -21,6 +23,8 @@ public class AgentResponse { // Agent의 전체 상세 정보를 API 응답으�
     private final String author; // Agent 작성자 정보
     private final LocalDateTime createdAt; // Agent가 처음 등록된 시각
     private final LocalDateTime updatedAt; // Agent 정보가 마지막으로 수정된 시각
+    private final long downloadCount;
+    private final AgentVisibility visibility;
 
     // 조회한 Entity의 전체 정보를 상세 응답 데이터로 초기화
     public AgentResponse(
@@ -37,7 +41,9 @@ public class AgentResponse { // Agent의 전체 상세 정보를 API 응답으�
             boolean mcpSupport,
             String author,
             LocalDateTime createdAt,
-            LocalDateTime updatedAt
+            LocalDateTime updatedAt,
+            long downloadCount,
+            AgentVisibility visibility
     ) {
         this.id = id;
         this.agentName = agentName;
@@ -53,6 +59,8 @@ public class AgentResponse { // Agent의 전체 상세 정보를 API 응답으�
         this.author = author;
         this.createdAt = createdAt;
         this.updatedAt = updatedAt;
+        this.downloadCount = downloadCount;
+        this.visibility = visibility;
     }
 
     // 각 필드의 값을 조회하며 API 응답 JSON 직렬화에도 사용되는 Getter
@@ -111,4 +119,7 @@ public class AgentResponse { // Agent의 전체 상세 정보를 API 응답으�
     public LocalDateTime getUpdatedAt() {
         return updatedAt;
     }
+
+    public long getDownloadCount() { return downloadCount; }
+    public AgentVisibility getVisibility() { return visibility; }
 }

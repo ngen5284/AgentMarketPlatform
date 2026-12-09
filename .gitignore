@@ -38,3 +38,7 @@ connector/gui.py.before_claude_token
 !tools/
 !tools/cloudflared/
 !tools/cloudflared/cloudflared.exe
+
+# Local Gradle and compiled files
+/.gradle/
+/bin/
