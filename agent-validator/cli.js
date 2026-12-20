@@ -9,6 +9,10 @@
  *   --package          표준 다운로드 패키지(agent.json v2.2.0) JSON 출력
  *   --backend-dto      2번 파트 Spring Boot(AgentCreateRequest) 호환 JSON 출력
  *   --write-integrity  4번 파트 커넥터(connector/integrity.py) 호환 integrity.json 생성
+ *   --diff             두 버전 경로(<구버전> <신버전>)의 권한 상승·위험도 변화 비교
+ *   --revalidate       발급된 v2.2.0 패키지 JSON의 무결성 + 최신 보안 규칙 지속 재검증
+ *   --trust-card       마켓 상세/PR 리뷰용 보안 성적표(Trust Card) 마크다운 또는 JSON 출력
+ *   --a2a-card         Google A2A(Agent2Agent) 표준 agent-card.json 출력
  *   --json             검증 리포트를 JSON으로 출력
  */
 
@@ -18,61 +22,116 @@ import { AgentValidator } from "./validator.js";
 
 const args = process.argv.slice(2);
 const flags = new Set(args.filter(a => a.startsWith("--")));
-const targetPath = args.find(a => !a.startsWith("--"));
+const positionals = args.filter(a => !a.startsWith("--"));
+const targetPath = positionals[0];
+
+function loadAgentTarget(inputPath) {
+    const resolved = path.resolve(inputPath);
+    let manifestPath = resolved;
+    let agentDir = resolved;
+
+    if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
+        const manifestCandidate = path.join(resolved, "manifest.json");
+        const agentJsonCandidate = path.join(resolved, "agent.json");
+        manifestPath = fs.existsSync(manifestCandidate) ? manifestCandidate : agentJsonCandidate;
+        agentDir = resolved;
+    } else {
+        agentDir = path.dirname(resolved);
+    }
+
+    if (!fs.existsSync(manifestPath)) {
+        console.error(`\n❌ 오류: manifest.json 또는 agent.json을 찾을 수 없습니다: ${agentDir}\n`);
+        process.exit(1);
+    }
+
+    let rawManifestText = "";
+    let manifest = {};
+    try {
+        rawManifestText = fs.readFileSync(manifestPath, "utf-8").replace(/^\uFEFF/, "");
+        manifest = JSON.parse(rawManifestText);
+    } catch (e) {
+        console.error(`\n❌ 오류: ${path.basename(manifestPath)} 파싱 실패: ${e.message}\n`);
+        process.exit(1);
+    }
+
+    let code = "";
+    const entrypoint = manifest.entrypoint || "agent.py";
+    const codePath = path.join(agentDir, entrypoint);
+
+    if (fs.existsSync(codePath)) {
+        code = fs.readFileSync(codePath, "utf-8");
+    }
+
+    const reqPath = path.join(agentDir, "requirements.txt");
+    if (!manifest.dependencies && !manifest.requirements && fs.existsSync(reqPath)) {
+        const reqLines = fs.readFileSync(reqPath, "utf-8")
+            .split(/\r?\n/)
+            .map(line => line.trim())
+            .filter(line => line && !line.startsWith("#"));
+        if (reqLines.length > 0) {
+            manifest = { ...manifest, requirements: reqLines };
+        }
+    }
+
+    return { agentDir, manifestPath, rawManifestText, manifest, codePath, code };
+}
 
 if (!targetPath) {
     console.log("\n사용법: node agent-validator/cli.js <에이전트_경로> [--package|--backend-dto|--write-integrity|--json]");
+    console.log("        node agent-validator/cli.js --diff <구버전_경로> <신버전_경로> [--json]");
+    console.log("        node agent-validator/cli.js --revalidate <패키지_json_경로> [--json]");
     console.log("예시:   node agent-validator/cli.js agents/paper_summarizer --package\n");
     process.exit(1);
 }
 
-const resolved = path.resolve(targetPath);
-
-let manifestPath = resolved;
-let agentDir = resolved;
-
-if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) {
-    const manifestCandidate = path.join(resolved, "manifest.json");
-    const agentJsonCandidate = path.join(resolved, "agent.json");
-    manifestPath = fs.existsSync(manifestCandidate) ? manifestCandidate : agentJsonCandidate;
-    agentDir = resolved;
-} else {
-    agentDir = path.dirname(resolved);
-}
-
-if (!fs.existsSync(manifestPath)) {
-    console.error(`\n❌ 오류: manifest.json 또는 agent.json을 찾을 수 없습니다: ${agentDir}\n`);
-    process.exit(1);
-}
-
-let rawManifestText = "";
-let manifest = {};
-try {
-    rawManifestText = fs.readFileSync(manifestPath, "utf-8");
-    manifest = JSON.parse(rawManifestText);
-} catch (e) {
-    console.error(`\n❌ 오류: ${path.basename(manifestPath)} 파싱 실패: ${e.message}\n`);
-    process.exit(1);
-}
-
-let code = "";
-const entrypoint = manifest.entrypoint || "agent.py";
-const codePath = path.join(agentDir, entrypoint);
-
-if (fs.existsSync(codePath)) {
-    code = fs.readFileSync(codePath, "utf-8");
-}
-
-const reqPath = path.join(agentDir, "requirements.txt");
-if (!manifest.dependencies && !manifest.requirements && fs.existsSync(reqPath)) {
-    const reqLines = fs.readFileSync(reqPath, "utf-8")
-        .split(/\r?\n/)
-        .map(line => line.trim())
-        .filter(line => line && !line.startsWith("#"));
-    if (reqLines.length > 0) {
-        manifest = { ...manifest, requirements: reqLines };
+if (flags.has("--diff")) {
+    if (positionals.length < 2) {
+        console.error("\n❌ 오류: --diff 옵션은 <구버전_경로> <신버전_경로> 두 개의 경로가 필요합니다.\n");
+        process.exit(1);
     }
+    const prev = loadAgentTarget(positionals[0]);
+    const next = loadAgentTarget(positionals[1]);
+    const diff = AgentValidator.compareVersionSecurity(prev.manifest, next.manifest, prev.code, next.code);
+    if (flags.has("--json")) {
+        console.log(JSON.stringify(diff, null, 2));
+    } else {
+        console.log("\n========================================================");
+        console.log(`📈 [버전 권한 상승 Diff] ${diff.prevVersion} -> ${diff.nextVersion}`);
+        console.log(`- 위험도 변화: ${diff.prevRisk} -> ${diff.nextRisk}`);
+        console.log(`- 판정: ${diff.summary}`);
+        console.log(`- 재심사 필요 여부: ${diff.requiresReReview ? "예 (HIGH)" : "아니오"}`);
+        console.log("========================================================\n");
+    }
+    process.exit(diff.requiresReReview ? 2 : 0);
 }
+
+if (flags.has("--revalidate")) {
+    const pkgPath = path.resolve(targetPath);
+    if (!fs.existsSync(pkgPath)) {
+        console.error(`\n❌ 오류: 패키지 파일을 찾을 수 없습니다: ${pkgPath}\n`);
+        process.exit(1);
+    }
+    let pkg = null;
+    try {
+        pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8").replace(/^\uFEFF/, ""));
+    } catch (e) {
+        console.error(`\n❌ 오류: 패키지 JSON 파싱 실패: ${e.message}\n`);
+        process.exit(1);
+    }
+    const reval = AgentValidator.revalidatePackage(pkg);
+    if (flags.has("--json")) {
+        console.log(JSON.stringify(reval, null, 2));
+    } else {
+        console.log("\n========================================================");
+        console.log(`🔄 [패키지 지속 재검증] ${pkg?.agent?.id || "알 수 없음"}`);
+        console.log(`- 결과: ${reval.valid ? "✅ 통과" : "❌ 차단"} (${reval.stage})`);
+        console.log(`- 사유: ${reval.reason}`);
+        console.log("========================================================\n");
+    }
+    process.exit(reval.valid ? 0 : 1);
+}
+
+const { agentDir, manifestPath, rawManifestText, manifest, codePath, code } = loadAgentTarget(targetPath);
 
 const result = AgentValidator.inspect(manifest, code);
 
@@ -94,6 +153,18 @@ if (!result.success) {
 if (flags.has("--package")) {
     const pkg = AgentValidator.buildDownloadPackage(manifest, code);
     console.log(JSON.stringify(pkg, null, 2));
+    process.exit(0);
+}
+
+if (flags.has("--trust-card")) {
+    const card = AgentValidator.buildTrustCard(manifest, code);
+    console.log(flags.has("--json") ? JSON.stringify(card, null, 2) : card.markdownSummary);
+    process.exit(0);
+}
+
+if (flags.has("--a2a-card")) {
+    const a2aCard = AgentValidator.toA2AAgentCard(manifest, code);
+    console.log(JSON.stringify(a2aCard, null, 2));
     process.exit(0);
 }
 
