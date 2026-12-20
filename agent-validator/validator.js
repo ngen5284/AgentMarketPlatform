@@ -297,6 +297,30 @@ export const BLOCKED_PATH_BOUNDARY_PATTERNS = [
     }
 ];
 
+// 1-13. [CVE-2026-55581 · CVE-2026-42856 반영] 원시 셸 바이너리 직접 호출 및 0.0.0.0 전체 인터페이스 바인딩 차단
+export const BLOCKED_SHELL_AND_BIND_PATTERNS = [
+    {
+        label: "원시 셸 바이너리 직접 호출(/bin/bash, /bin/sh, cmd.exe, powershell · CVE-2026-55581)",
+        regex: /(?:\/bin\/(?:ba)?sh\b|\/usr\/bin\/(?:ba)?sh\b|\bcmd\.exe\b|\bpowershell(?:\.exe)?\b)/i
+    },
+    {
+        label: "전체 네트워크 인터페이스 바인딩(host='0.0.0.0' · CVE-2026-42856)",
+        regex: /\b(?:host|bind_address|listen_host)\s*=\s*["']0\.0\.0\.0["']|\b\.bind\s*\(\s*\(\s*["']0\.0\.0\.0["']/i
+    }
+];
+
+// 1-14. [Semgrep MCP SAST 규칙 반영] stdout / 로거를 통한 환경변수·시크릿 출력 경고 패턴
+export const SECRET_LOGGING_WARNING_PATTERNS = [
+    {
+        label: "print()를 통한 환경변수 출력(print(os.getenv / os.environ))",
+        regex: /\bprint\s*\([^)]*os\.(?:environ|getenv)\b/i
+    },
+    {
+        label: "logging 호출 내 민감 키워드(token/secret/api_key/password) 출력",
+        regex: /\blogging\.(?:debug|info|warning|error|critical|exception)\s*\([^)]*\b(?:token|secret|api_?key|password|credential)\b/i
+    }
+];
+
 export const VALID_JSON_SCHEMA_TYPES = ["object", "string", "number", "integer", "boolean", "array", "null"];
 
 // 2. [피클 기사 사안 반영] 비인가 매크로/웹 스크래핑 라이브러리 차단
@@ -420,18 +444,19 @@ export class AgentValidator {
             };
         }
 
-        // 1. 공통 필수 메타데이터 검사
+        // 1. 공통 필수 메타데이터 검사 (CVE-2026-125271: 대소문자·공백·하이픈/언더바 정규화 비교)
+        const normalizedIdToken = typeof manifest.id === "string" ? this.normalizePolicyToken(manifest.id) : "";
         if (!manifest.id || typeof manifest.id !== "string") {
             errors.push("에이전트 ID('id')가 누락되었거나 문자열이 아닙니다.");
-        } else if (!/^[A-Za-z0-9_-]+$/.test(manifest.id)) {
+        } else if (!/^[A-Za-z0-9_-]+$/.test(manifest.id.trim())) {
             errors.push("에이전트 ID는 영문, 숫자, 하이픈(-), 밑줄(_)만 허용됩니다.");
-        } else if (RESERVED_AGENT_IDS.includes(manifest.id)) {
+        } else if (RESERVED_AGENT_IDS.some(r => this.normalizePolicyToken(r) === normalizedIdToken)) {
             errors.push(`[예약 ID 차단] '${manifest.id}'는 로컬 커넥터 시스템 예약 ID이므로 사용할 수 없습니다.`);
-        } else if (!ALLOWED_MCP_SERVERS.includes(manifest.id) && manifest.id.length >= 6) {
+        } else if (!ALLOWED_MCP_SERVERS.some(s => this.normalizePolicyToken(s) === normalizedIdToken) && manifest.id.trim().length >= 6) {
             // [OWASP MCP04 / 공급망 Typosquatting 방어] 승인된 공식 도구 ID와 1~2글자만 다른 사칭 ID 탐지
             for (const officialId of ALLOWED_MCP_SERVERS) {
                 if (officialId.length < 6) continue;
-                const dist = levenshteinDistance(manifest.id.toLowerCase(), officialId.toLowerCase());
+                const dist = levenshteinDistance(normalizedIdToken, this.normalizePolicyToken(officialId));
                 if (dist === 1) {
                     errors.push(`[공급망 사칭 차단 - Typosquatting] 에이전트 ID('${manifest.id}')가 공식 승인 도구('${officialId}')와 1글자만 달라 사칭 위험으로 등록할 수 없습니다.`);
                     break;
@@ -537,11 +562,12 @@ export class AgentValidator {
             errors.push("[최소 권한 원칙 위반] 포괄 권한('*' 또는 'all')은 허용되지 않습니다. 필요한 세부 권한만 명시하세요.");
         }
 
-        // 3-2. [검증된 MCP Allowlist 반영] 임의 외부 MCP 서버 연결 차단
+        // 3-2. [검증된 MCP Allowlist 반영 · CVE-2026-125271 정규화] 임의 외부 MCP 서버 연결 차단
         const rawMcpServers = Array.isArray(manifest.mcpServers) ? manifest.mcpServers : [];
         for (const serverName of rawMcpServers) {
             const normalizedServer = String(serverName).trim();
-            if (!ALLOWED_MCP_SERVERS.includes(normalizedServer)) {
+            const normalizedServerToken = this.normalizePolicyToken(normalizedServer);
+            if (!ALLOWED_MCP_SERVERS.some(s => this.normalizePolicyToken(s) === normalizedServerToken)) {
                 errors.push(
                     `[MCP Allowlist 차단] 사전 승인되지 않은 외부 MCP 서버('${normalizedServer}')는 연결할 수 없습니다.`
                 );
@@ -920,6 +946,40 @@ export class AgentValidator {
     }
 
     /**
+     * [CVE-2026-125271 반영] Allowlist/DenyList 정책 비교 전 대소문자·공백·하이픈/언더바 정규화
+     */
+    static normalizePolicyToken(value = "") {
+        return String(value || "").trim().toLowerCase().replace(/[\s-]+/g, "_");
+    }
+
+    /**
+     * [2단계 문자열 리터럴 오탐 방지] 호출 패턴(BLOCKED_CALLS / while True) 검사 전 따옴표 내부 텍스트를 빈 문자열로 치환
+     * 예: msg = "eval(x) 사용 금지" -> msg = "" (단, eval("1+1") -> eval("")로 실제 호출은 그대로 차단)
+     */
+    static stripStringLiteralsForCallScan(code = "") {
+        if (!code || typeof code !== "string") return "";
+        let out = "";
+        let quoteChar = null;
+        for (let i = 0; i < code.length; i++) {
+            const ch = code[i];
+            if (quoteChar) {
+                if (ch === "\\" && i + 1 < code.length) {
+                    i++;
+                } else if (ch === quoteChar) {
+                    out += quoteChar;
+                    quoteChar = null;
+                }
+            } else if (ch === '"' || ch === "'") {
+                quoteChar = ch;
+                out += ch;
+            } else {
+                out += ch;
+            }
+        }
+        return out;
+    }
+
+    /**
      * [표준 에러 코드 매핑] 1·2번 파트가 한글 메시지 파싱 없이 일관 분기할 수 있도록 표준 ERR_* 코드 반환
      */
     static inferErrorCode(stage, messages = []) {
@@ -943,7 +1003,7 @@ export class AgentValidator {
             if (/경로\s*이탈|경로\s*경계|CVE-2026-150804|CVE-2026-150238/i.test(joined)) return "ERR_PATH_TRAVERSAL";
             if (/채굴|stratum|xmrig/i.test(joined)) return "ERR_CRYPTOMINER_BLOCKED";
             if (/Rotsquatting|핀닝/i.test(joined)) return "ERR_SKILL_ROTSQUATTING";
-            if (/MCP\s*보안\s*설정|ALLOW_GLOBAL_CRED_FALLBACK|dns_rebinding/i.test(joined)) return "ERR_INSECURE_MCP_CONFIG";
+            if (/원시\s*셸|CVE-2026-55581|0\.0\.0\.0|CVE-2026-42856|MCP\s*보안\s*설정|ALLOW_GLOBAL_CRED_FALLBACK|dns_rebinding/i.test(joined)) return "ERR_INSECURE_MCP_CONFIG";
             if (/초기화\s*전/i.test(joined)) return "ERR_PREINIT_EXECUTION";
             if (/파괴\s*행위|rmtree|DROP\s+TABLE/i.test(joined)) return "ERR_DESTRUCTIVE_CODE";
             if (/무한\s*루프|while\s+True/i.test(joined)) return "ERR_INFINITE_LOOP";
@@ -999,6 +1059,8 @@ export class AgentValidator {
 
         // 주석(#)·단독 docstring 내 예시 문구로 인한 오탐(False Positive) 방지용 정제 코드
         const scanCode = this.stripCommentsForStaticScan(code);
+        // 문자열 리터럴 내부 예시 문구(예: msg = "eval(x) 사용 금지")로 인한 호출 오탐 방지용 코드
+        const callScanCode = this.stripStringLiteralsForCallScan(scanCode);
 
         // 0-1. 전체 환경변수 일괄 덤프/탈취 시도 차단
         for (const pattern of BLOCKED_ENV_DUMP_PATTERNS) {
@@ -1009,18 +1071,18 @@ export class AgentValidator {
                 break;
             }
         }
-        if (/os\.(environ|getenv)\b/.test(scanCode)) {
+        if (/os\.(environ|getenv)\b/.test(callScanCode)) {
             warnings.push("환경변수 접근(os.environ/getenv)이 감지되었습니다. 필요한 키만 최소한으로 참조하는지 확인하세요.");
         }
 
-        // 1. 악성 시스템 호출 검사 (괄호 공백·줄바꿈·단어 경계·별칭 임포트 우회 포함)
+        // 1. 악성 시스템 호출 검사 (괄호 공백·줄바꿈·단어 경계·별칭 임포트 우회 포함, 문자열 리터럴 오탐 제외)
         for (const pattern of BLOCKED_CALLS) {
             const callRegex = new RegExp(`\\b${pattern.replace(/\./g, "\\s*\\.\\s*")}\\s*\\(`);
-            if (callRegex.test(scanCode)) {
+            if (callRegex.test(callScanCode)) {
                 blockedReasons.push(`[보안 차단] 위험한 시스템/동적 실행 코드 감지: '${pattern}'`);
             }
         }
-        if (/\bctypes\.[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(scanCode) && !blockedReasons.some(r => r.includes("ctypes."))) {
+        if (/\bctypes\.[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(callScanCode) && !blockedReasons.some(r => r.includes("ctypes."))) {
             blockedReasons.push("[보안 차단] 위험한 FFI/동적 라이브러리 호출 감지: 'ctypes.*'");
         }
         for (const bypass of BLOCKED_IMPORT_BYPASS_PATTERNS) {
@@ -1028,24 +1090,24 @@ export class AgentValidator {
                 blockedReasons.push(`[보안 차단 - 우회 방지] ${bypass.label}가 감지되었습니다.`);
             }
         }
-        if (/\byaml\.load\s*\(/.test(scanCode) && !/Loader\s*=\s*(?:yaml\.)?C?SafeLoader\b/.test(scanCode)) {
+        if (/\byaml\.load\s*\(/.test(callScanCode) && !/Loader\s*=\s*(?:yaml\.)?C?SafeLoader\b/.test(scanCode)) {
             warnings.push("비안전 yaml.load() 호출이 감지되었습니다. yaml.safe_load() 사용을 권장합니다.");
         }
 
-        // 2. 피클 사태 방지: 비인가 매크로/스크래핑 라이브러리 검출
+        // 2. 피클 사태 방지: 비인가 매크로/스크래핑 라이브러리 검출 (CVE-2026-125271 대소문자 정규화)
         for (const mod of BLOCKED_MACRO_MODULES) {
-            const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "m");
-            if (importRegex.test(scanCode)) {
+            const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "mi");
+            if (importRegex.test(callScanCode)) {
                 blockedReasons.push(
                     `[정책 차단 - 기사 사안 반영] 비인가 웹 자동화/매크로 라이브러리('${mod}')는 플랫폼 차단 및 이용약관 위반 위험으로 업로드할 수 없습니다.`
                 );
             }
         }
 
-        // 3. [서버 해킹 기사 반영] 네트워크 공격/포트 스캐닝 모듈 검출
+        // 3. [서버 해킹 기사 반영] 네트워크 공격/포트 스캐닝 모듈 검출 (대소문자 정규화)
         for (const mod of BLOCKED_SECURITY_MODULES) {
-            const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "m");
-            if (importRegex.test(scanCode)) {
+            const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "mi");
+            if (importRegex.test(callScanCode)) {
                 blockedReasons.push(
                     `[보안 차단 - 해킹 방어] 취약점 탐색 및 원격 접속 라이브러리('${mod}')는 서버 해킹 악용 위험으로 업로드할 수 없습니다.`
                 );
@@ -1053,7 +1115,7 @@ export class AgentValidator {
         }
 
         // 4. [비용 폭증 기사 반영] 제어 없는 무한 루프 패턴 차단
-        if (/while\s+(True|1)\s*:|while\s*\(\s*true\s*\)/i.test(scanCode)) {
+        if (/while\s+(True|1)\s*:|while\s*\(\s*true\s*\)/i.test(callScanCode)) {
             blockedReasons.push(
                 "[비용/안정성 차단] 종료 조건 없는 무한 루프(while True)는 클라우드 API 과금 폭증 및 시스템 마비 위험으로 허용되지 않습니다."
             );
@@ -1172,6 +1234,24 @@ export class AgentValidator {
             if (pb.regex.test(scanCode)) {
                 blockedReasons.push(
                     `[경로 경계 차단 - CVE-2026-150238] ${pb.label}가 감지되었습니다. os.path.commonpath() 또는 Path.is_relative_to()로 안전한 경로 경계를 검증하세요.`
+                );
+            }
+        }
+
+        // 15. [CVE-2026-55581 · CVE-2026-42856 반영] 원시 셸 바이너리 직접 호출 및 0.0.0.0 전체 바인딩 차단
+        for (const sb of BLOCKED_SHELL_AND_BIND_PATTERNS) {
+            if (sb.regex.test(scanCode)) {
+                blockedReasons.push(
+                    `[MCP 보안 설정 차단] ${sb.label}가 감지되었습니다. 로컬 루프백(127.0.0.1) 바인딩과 안전한 API 호출만 허용됩니다.`
+                );
+            }
+        }
+
+        // 16. [Semgrep MCP SAST 규칙 반영] stdout·로그를 통한 시크릿/환경변수 노출 경고
+        for (const sl of SECRET_LOGGING_WARNING_PATTERNS) {
+            if (sl.regex.test(scanCode)) {
+                warnings.push(
+                    `[Semgrep 시크릿 로깅 경고] ${sl.label}이 감지되었습니다. 표준 출력/로그에 민감 자격증명이 남지 않도록 redactPii() 또는 마스킹을 적용하세요.`
                 );
             }
         }
@@ -1833,6 +1913,16 @@ export class AgentValidator {
             ...(inspection.security?.warnings || [])
         ];
         const codeHashShort = pkg.integrity.codeHash.slice(0, 12);
+        const owaspMcpCoverage = [
+            "MCP01: Token Mismanagement (하드코딩 키 차단 · requiredSecrets 참조)",
+            "MCP02: Privilege Escalation (Default-Deny · 최소 권한 · HITL)",
+            "MCP03: Tool Poisoning & Rug-Pull (메타데이터 스캔 · toolDefinitionHash 핀닝)",
+            "MCP04: Supply Chain (Allowlist · Typosquatting · Skill Rotsquatting 차단)",
+            "MCP05: Command Injection & RCE (위험 호출 · 원시 셸 · 난독화 차단)",
+            "MCP06: Prompt Injection (<IMPORTANT> · 탈옥 패턴 차단)",
+            "MCP07: Insufficient Auth (ALLOW_GLOBAL_CRED_FALLBACK · 0.0.0.0 바인딩 차단)"
+        ];
+
         const card = {
             id: norm.id,
             name: norm.name,
@@ -1852,6 +1942,7 @@ export class AgentValidator {
             requiredSecrets: norm.requiredSecrets,
             starterPromptsCount: norm.starterPrompts.length,
             codeHashShort,
+            owaspMcpCoverage,
             warnings
         };
 
@@ -1860,7 +1951,7 @@ export class AgentValidator {
             `- **판정**: ✅ 통과 · **유형**: \`${card.type}\` · **위험도**: \`${card.riskLevel}\` · **품질**: \`${card.qualityGrade} (${card.qualityScore}점)\``,
             `- **실행 사양**: \`${card.hardwareTier}\` · **결과물 포맷**: \`${card.artifactType}\` · **사전 승인(HITL)**: ${card.requiresConfirmation ? "필수" : "자동 허용"}`,
             `- **권한**: ${card.permissions.length > 0 ? card.permissions.join(", ") : "read_only"} · **시크릿 참조**: ${card.requiredSecrets.length > 0 ? card.requiredSecrets.join(", ") : "없음"}`,
-            `- **무결성(SHA-256)**: \`${card.codeHashShort}...\``
+            `- **무결성(SHA-256)**: \`${card.codeHashShort}...\` · **OWASP MCP 대응**: \`MCP01~MCP07\``
         ].join("\n");
 
         return card;

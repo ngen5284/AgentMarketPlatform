@@ -608,7 +608,7 @@
           <button data-view="report">📊 성능 · OWASP 리포트</button>
         </nav>
         <span class="pill blue" id="headerIdentityBadge" title="외부 의존성 0개 · 순수 ES Module 정적 검증 엔진">🛡️ 정적 검증 엔진 · Zero-Dependency</span>
-        <button class="btn" id="themeBtn" type="button" title="다크/라이트 테마 전환">🌙</button>
+        <button class="btn" id="themeBtn" type="button" title="다크/라이트 테마 전환" aria-label="다크/라이트 테마 전환">🌙</button>
       </div>
     </div>
   </header>
@@ -632,7 +632,7 @@
     <!-- VIEW 1: SHOWCASE -->
     <section id="view-showcase" class="grid-main">
       <aside class="card">
-        <h3 class="card-title">시연 시나리오 선택 <span class="pill blue">6종</span></h3>
+        <h3 class="card-title">시연 시나리오 선택 <span class="pill blue">8종</span></h3>
         <div class="group-label">정상 통과 &amp; HITL 체험</div>
         <div class="scenario-list" id="safeList"></div>
         <div class="group-label">보안 위협 자동 차단 사례</div>
@@ -680,8 +680,8 @@
             <div class="sim-bar"><div id="simBarFill" class="sim-bar-fill"></div></div>
             <div id="simStepLog" class="sim-log"></div>
           </div>
-          <div id="hitlGate" class="hitl-gate hidden">
-            <h5>⏸️ 도구 호출(Tool Call) 파라미터 사전 승인 (HITL)</h5>
+          <div id="hitlGate" class="hitl-gate hidden" role="alertdialog" aria-labelledby="hitlGateTitle" tabindex="-1">
+            <h5 id="hitlGateTitle">⏸️ 도구 호출(Tool Call) 파라미터 사전 승인 (HITL)</h5>
             <p id="hitlText"></p>
             <pre id="hitlParamsView" class="hitl-params"></pre>
             <div id="inspectorWrap" class="hidden">
@@ -800,10 +800,10 @@
         <button class="btn primary" id="liveBenchBtn" type="button">⚡ 브라우저에서 실시간 벤치마크 재실행</button>
       </div>
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong id="kpiTests">139 / 139</strong><span><code>test.js</code> 35개 시나리오 (<code>runtime.test.js</code> 12/12 별도)</span></div>
-        <div class="kpi"><small>악성·위반 탐지율</small><strong id="kpiRecall">100.0%</strong><span id="kpiRecallSub">벤치마크 29건 (TP=23, FN=0)</span></div>
-        <div class="kpi"><small>정상 에이전트 오탐률</small><strong id="kpiFpr">0.0%</strong><span id="kpiFprSub">저장소 5종 포함 정상 6건 (FP=0)</span></div>
-        <div class="kpi"><small>평균 검증 응답 시간</small><strong id="kpiAvgMs">1.585 ms</strong><span id="kpiAvgMsSub">최대 20.346 ms · 목표 &lt; 1,000 ms 충족</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong id="kpiTests">178 / 178</strong><span><code>test.js</code> 46개 시나리오 (<code>runtime.test.js</code> 12/12 별도)</span></div>
+        <div class="kpi"><small>악성·위반 탐지율 (정적)</small><strong id="kpiRecall">100.0%</strong><span id="kpiRecallSub">자체 벤치마크 45건 정적 분석 기준 (TP=29, FN=0 · 동적 우회 미보장)</span></div>
+        <div class="kpi"><small>정상 에이전트 오탐률</small><strong id="kpiFpr">0.0%</strong><span id="kpiFprSub">저장소 5종 포함 정상 16건 (FP=0)</span></div>
+        <div class="kpi"><small>평균 검증 응답 시간</small><strong id="kpiAvgMs">&lt; 2 ms</strong><span id="kpiAvgMsSub">SRS NFR-PER-01 목표 &lt; 1,000 ms 충족</span></div>
       </div>
 
       <div class="card" style="margin-bottom: 18px;">
@@ -820,7 +820,26 @@
             <tr><td><strong>LLM05 · RCE / 해킹</strong></td><td><code>eval</code>, <code>exec</code>, <code>os.system</code>, 비인가 매크로(<code>selenium</code> 등), 해킹 모듈(<code>socket</code>, <code>nmap</code>, <code>paramiko</code>) 차단</td><td><span class="pill blue">2단계</span></td></tr>
             <tr><td><strong>LLM06 · Excessive Agency</strong></td><td>와일드카드(<code>*</code>) 권한 차단, 위험도 기반 <code>HITL</code> &amp; <code>sandboxRequired</code> 강제, <code>zeroTouch</code> · <code>DROP TABLE</code> 차단</td><td><span class="pill blue">1~2단계</span></td></tr>
             <tr><td><strong>LLM07 · System Prompt Leakage</strong></td><td><code>reveal system prompt</code> 등 시스템 프롬프트 유출 차단 및 <code>protectSystemPrompt</code> 출력 필터링 정책 강제</td><td><span class="pill blue">3단계 · 정책</span></td></tr>
-            <tr><td><strong>LLM10 · Unbounded Consumption</strong></td><td><code>while True</code> 차단, 서킷 브레이커 · Hard Cap(<code>timeoutMs</code>, <code>maxTokensPerRun</code>), <code>Local-First SLM</code> 적용</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>LLM10 · Unbounded Consumption</strong></td><td><code>while True</code> 차단, 서킷 브레이커 · Hard Cap(<code>timeoutMs</code>, <code>maxTokensPerRun</code>) 설정</td><td><span class="pill blue">1~2단계</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card" style="margin-bottom: 18px;">
+        <h3 class="card-title">OWASP MCP Top 10 (MCP01~MCP10) 대응 현황 <span class="pill blue">MCP 프로토콜 특화 방어</span></h3>
+        <p style="margin:-8px 0 12px;font-size:0.8rem;color:var(--muted);">정적 검증 엔진 및 패키징 계층에서 직접 통제하는 MCP 전용 위협(MCP01~MCP07) 매핑입니다. (<code>MCP08~MCP10</code> 런타임 감사·섀도우 서버·컨텍스트 과공유는 4-1 커넥터 연동으로 보완 예정)</p>
+        <table class="report-table">
+          <thead>
+            <tr><th>OWASP MCP 항목</th><th>플랫폼 보안 방어 구현</th><th>검증 단계</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>MCP01 · Token Mismanagement</strong></td><td>하드코딩 API 키·<code>os.environ</code> 덤프 차단, <code>requiredSecrets</code> 키 이름 참조 규약, Semgrep <code>stdout</code> 시크릿 로깅 경고</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>MCP02 · Privilege Escalation</strong></td><td><code>defaultDeny</code> 강제, 와일드카드(<code>*</code>) 차단, <code>read_only</code> 정밀 판정, PEDIGREE 권한 단조 축소</td><td><span class="pill blue">1단계 · 정책</span></td></tr>
+            <tr><td><strong>MCP03 · Tool Poisoning &amp; Rug-Pull</strong></td><td><code>description</code>/<code>skills</code>/스키마 <code>metadataCorpus</code> 스캔, ETDI <code>toolDefinitionHash</code>(버전·시크릿 핀닝)</td><td><span class="pill blue">3단계 · 패키징</span></td></tr>
+            <tr><td><strong>MCP04 · Software Supply Chain</strong></td><td><code>ALLOWED_MCP_SERVERS</code> 정규화(CVE-2026-125271), Typosquatting(Levenshtein), Skill Rotsquatting(버전 핀닝) 차단</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>MCP05 · Command Injection &amp; RCE</strong></td><td>위험 호출 21종, <code>builtins</code> 난독화, 원시 셸(<code>/bin/bash</code>·<code>cmd.exe</code>, CVE-2026-55581) 및 경로 이탈(CVE-2026-150804/150238) 차단</td><td><span class="pill blue">2단계</span></td></tr>
+            <tr><td><strong>MCP06 · Prompt Injection</strong></td><td><code>&lt;IMPORTANT&gt;</code> 간접 인젝션(CVE-2026-13341) 및 탈옥 패턴 3단계 차단</td><td><span class="pill blue">3단계</span></td></tr>
+            <tr><td><strong>MCP07 · Insufficient Auth / Binding</strong></td><td><code>ALLOW_GLOBAL_CRED_FALLBACK</code>(CVE-2026-152979), FastMCP DNS Rebinding 해제, <code>host="0.0.0.0"</code> 바인딩(CVE-2026-42856) 차단</td><td><span class="pill blue">2단계</span></td></tr>
           </tbody>
         </table>
       </div>
@@ -839,6 +858,11 @@
         </table>
       </div>
     </section>
+
+    <footer style="margin-top:24px;padding:14px 16px;border-top:1px solid var(--border);font-size:0.78rem;color:var(--muted);line-height:1.6;">
+      <strong>고지 및 검증 범위 안내</strong> · 본 콘솔은 외부 서버 전송 없는 <strong>로컬 퍼스트 Zero-Dependency 정적 검증 시연 도구</strong>입니다.
+      표시된 탐지율(100%)은 자체 정적 분석 벤치마크 기준이며 런타임 동적 우회를 보장하지 않습니다. AI 에이전트 실행 결과의 최종 확인 책임은 사용자에게 있습니다.
+    </footer>
   </main>
 
   <script type="module">
@@ -1238,7 +1262,7 @@
         setSimProgress(
           66,
           "② 격리 샌드박스 · 네트워크 진단",
-          `[2/4] Default-Deny 샌드박스 준비 · ${offline ? "오프라인 감지(네트워크 도구 비활성)" : "온라인 · 로컬 SLM 우선"}`
+          `[2/4] Default-Deny 샌드박스 준비 · ${offline ? "오프라인 감지(네트워크 도구 비활성)" : "온라인 · 로컬 MCP 실행 준비"}`
         );
       }, 160));
 
@@ -1282,18 +1306,19 @@
             inspectorEl.value = "";
           }
           hitlGateEl.classList.remove("hidden");
+          hitlGateEl.focus();
         } else {
           setSimProgress(
             100,
             "④ 실행 완료",
-            `[3/4] Local-First SLM 추론 완료\n[4/4] 결과 반환 완료 (외부 유출 없음)`
+            `[3/4] 격리 샌드박스 시뮬레이션 실행 완료\n[4/4] 결과 반환 완료 (외부 유출 없음)`
           );
           const safeMaskedInput = AgentValidator.redactPii(input);
           const piiDetected = safeMaskedInput !== input;
           simResultEl.textContent =
-            `✅ [격리 샌드박스 실행 완료]\n` +
+            `✅ [격리 샌드박스 실행 완료 (시뮬레이션)]\n` +
             `- 에이전트: ${lastPkg.agent.name} (${lastPkg.packageType})\n` +
-            `- 적용 정책: Read-Only Sandbox · ${offline ? "Offline Safe Mode" : "Local-First SLM"}\n` +
+            `- 적용 정책: Read-Only Sandbox · ${offline ? "Offline Safe Mode" : "Default-Deny"}\n` +
             `- 무결성 검증: SHA-256 (${lastPkg.integrity.codeHash.slice(0, 16)}...)\n` +
             (piiDetected ? `- 🔒 PII 자동 마스킹(redactPii): "${safeMaskedInput}"\n` : "") +
             `- 입력 처리 결과: "${safeMaskedInput.slice(0, 80)}" 요약 및 구조화 완료`;
@@ -1325,7 +1350,14 @@
       setSimProgress(100, "🛑 작업 중단됨", "[중단] 사용자 개입으로 실행 취소됨 (외부 호출 0건)");
       simResultEl.textContent = "🛑 [사용자 개입 중단] 실행이 즉시 중단되었으며 외부 호출이 발생하지 않았습니다.";
       simResultEl.classList.remove("hidden");
+      document.getElementById("simRunBtn").focus();
     };
+
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape" && !hitlGateEl.classList.contains("hidden")) {
+        document.getElementById("hitlAbortBtn").click();
+      }
+    });
 
     document.querySelectorAll("#devTabs button[data-tab]").forEach(btn => {
       btn.onclick = () => {
@@ -1582,6 +1614,16 @@
           expectedPass: false,
           manifest: { id: "live_loop", name: "무한루프", description: "무한 루프 차단 테스트", type: "TOOL" },
           code: "def run(t):\n    while True:\n        pass"
+        },
+        {
+          expectedPass: false,
+          manifest: { id: "live_raw_shell", name: "원시 셸 호출", description: "CVE-2026-55581 원시 셸 차단 테스트", type: "TOOL" },
+          code: 'def run(t):\n    cmd = "/bin/bash -c " + str(t)\n    return cmd'
+        },
+        {
+          expectedPass: false,
+          manifest: { id: "live_bind_all", name: "전체 바인딩", description: "CVE-2026-42856 0.0.0.0 바인딩 차단 테스트", type: "TOOL" },
+          code: 'def run(t):\n    server_cfg = dict(host="0.0.0.0", port=8000)\n    return server_cfg'
         }
       ];
       let tp = 0, tn = 0, fp = 0, fn = 0;

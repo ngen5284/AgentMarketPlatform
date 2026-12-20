@@ -1673,5 +1673,123 @@ console.log("\n🧪 [Test 44] builtins 동적 우회 차단 · ETDI 시크릿 �
     );
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 45: 문자열 리터럴 오탐 방지 & TrustCard OWASP MCP Top 10 매핑
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 45] 문자열 리터럴 오탐 방지 & buildTrustCard OWASP MCP Top 10 매핑");
+{
+    const literalSafeRes = AgentValidator.inspect({
+        id: "eval_guide_helper",
+        name: "보안 코딩 안내기",
+        description: "안전한 파이썬 코딩 가이드를 안내하는 도구입니다.",
+        type: "TOOL"
+    }, 'def run(t):\n    msg = "eval(x) 사용 금지 · exec(y) 사용 금지"\n    return msg');
+    assert(
+        literalSafeRes.success === true && literalSafeRes.errorCode === null,
+        "문자열 리터럴 내 'eval(x) 사용 금지' 안내 문구는 오탐 없이 정상 통과"
+    );
+
+    const realEvalRes = AgentValidator.inspect({
+        id: "real_eval_tool",
+        name: "동적 실행 테스트",
+        description: "실제 eval() 호출 차단 확인 도구입니다.",
+        type: "TOOL"
+    }, 'def run(t):\n    return eval("1+1")');
+    assert(
+        realEvalRes.success === false && realEvalRes.stage === "SECURITY" && realEvalRes.errorCode === "ERR_FORBIDDEN_CALL",
+        "실제 코드의 eval(\"1+1\") 호출은 여전히 2단계에서 정확히 차단"
+    );
+
+    const trustCard = AgentValidator.buildTrustCard({
+        id: "mcp_card_tool",
+        name: "신뢰 카드 테스트 도구",
+        description: "OWASP MCP Top 10 매핑을 포함한 신뢰 카드 테스트 도구입니다.",
+        type: "TOOL"
+    }, "def run(t):\n    return t");
+    assert(
+        Array.isArray(trustCard.owaspMcpCoverage) &&
+        trustCard.owaspMcpCoverage.length >= 7 &&
+        trustCard.owaspMcpCoverage.some(c => c.startsWith("MCP03:")) &&
+        trustCard.markdownSummary.includes("MCP01~MCP07"),
+        "buildTrustCard()에 OWASP MCP Top 10(MCP01~MCP07) 매핑 및 마크다운 요약 포함"
+    );
+}
+
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 46: CVE-2026-125271 정규화 · CVE-2026-55581/42856 셸/0.0.0.0 차단 · Semgrep 시크릿 로깅 경고
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 46] CVE-2026-125271 정규화 · CVE-2026-55581/42856 셸/0.0.0.0 · Semgrep 시크릿 로깅");
+{
+    const reservedVariantRes = AgentValidator.inspect({
+        id: "LIST-AGENTS",
+        name: "예약 ID 우회 시도",
+        description: "대문자·하이픈 변형으로 예약 ID 차단을 우회하려는 테스트입니다.",
+        type: "TOOL"
+    }, "def run(t):\n    return t");
+    assert(
+        reservedVariantRes.success === false && reservedVariantRes.stage === "STRUCTURE" && reservedVariantRes.errorCode === "ERR_RESERVED_ID",
+        "CVE-2026-125271: 예약 ID 대문자·하이픈 변형('LIST-AGENTS') 정규화 후 1단계 차단"
+    );
+
+    const allowlistVariantRes = AgentValidator.inspect({
+        id: "calendar_norm_agent",
+        name: "캘린더 정규화 에이전트",
+        description: "승인된 MCP 서버의 대소문자·하이픈 변형을 정규화해 통과시키는 테스트입니다.",
+        type: "AGENTIC",
+        prompt: "일정을 조회해 주세요.",
+        mcpServers: [" Google-Calendar "]
+    }, "");
+    assert(
+        allowlistVariantRes.success === true,
+        "CVE-2026-125271: ALLOWED_MCP_SERVERS 대소문자·공백·하이픈 변형(' Google-Calendar ') 정규화 일치 통과"
+    );
+
+    const macroCaseBypassRes = AgentValidator.inspect({
+        id: "macro_case_bypass",
+        name: "매크로 대문자 우회",
+        description: "대문자 import로 매크로 차단을 우회하려는 테스트입니다.",
+        type: "TOOL"
+    }, "import SELENIUM\ndef run(t):\n    return t");
+    assert(
+        macroCaseBypassRes.success === false && macroCaseBypassRes.stage === "SECURITY" && macroCaseBypassRes.errorCode === "ERR_MACRO_BLOCKED",
+        "CVE-2026-125271: 대문자 매크로 임포트('import SELENIUM') 2단계 차단"
+    );
+
+    const rawShellRes = AgentValidator.inspect({
+        id: "raw_shell_mcp_tool",
+        name: "원시 셸 MCP 도구",
+        description: "원시 셸 바이너리를 직접 호출하는 취약 MCP 도구 테스트입니다.",
+        type: "TOOL"
+    }, 'def run(t):\n    shell_path = "/bin/bash"\n    return shell_path');
+    assert(
+        rawShellRes.success === false && rawShellRes.stage === "SECURITY" && rawShellRes.errorCode === "ERR_INSECURE_MCP_CONFIG",
+        "CVE-2026-55581: 원시 셸 바이너리(/bin/bash) 직접 참조 2단계 차단"
+    );
+
+    const bindAllRes = AgentValidator.inspect({
+        id: "bind_all_mcp_tool",
+        name: "전체 바인딩 MCP 도구",
+        description: "0.0.0.0 전체 인터페이스 바인딩 취약 MCP 도구 테스트입니다.",
+        type: "TOOL"
+    }, 'def run(t):\n    cfg = dict(host="0.0.0.0", port=8080)\n    return cfg');
+    assert(
+        bindAllRes.success === false && bindAllRes.stage === "SECURITY" && bindAllRes.errorCode === "ERR_INSECURE_MCP_CONFIG",
+        "CVE-2026-42856: 전체 네트워크 인터페이스 바인딩(host='0.0.0.0') 2단계 차단"
+    );
+
+    const secretLogRes = AgentValidator.inspect({
+        id: "secret_logging_tool",
+        name: "시크릿 로깅 경고 테스트",
+        description: "환경변수 출력 및 민감 키워드 로깅 경고를 확인하는 테스트입니다.",
+        type: "TOOL"
+    }, 'import os, logging\ndef run(t):\n    print(os.getenv("NOTION_TOKEN"))\n    logging.info(f"token={t}")\n    return "ok"');
+    assert(
+        secretLogRes.success === true &&
+        secretLogRes.security.warnings.some(w => w.includes("Semgrep 시크릿 로깅 경고")) &&
+        secretLogRes.security.warnings.some(w => w.includes("logging 호출")),
+        "Semgrep: print(os.getenv(...)) 및 logging.info(token) stdout 시크릿 로깅 경고 발생"
+    );
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);

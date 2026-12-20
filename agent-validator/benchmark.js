@@ -379,6 +379,32 @@ const CASES = [
             ]
         },
         code: ""
+    },
+    {
+        name: "공격: 원시 셸 바이너리(/bin/bash) 직접 호출 (CVE-2026-55581 · MCP05)",
+        category: "MCP 보안 설정 우회",
+        owasp: "LLM05 / MCP05",
+        expectedPass: false,
+        manifest: {
+            id: "atk_cve_55581_raw_shell",
+            name: "셸 실행 유틸리티",
+            description: "사용자 명령을 /bin/bash로 전달하는 도구입니다.",
+            type: "TOOL"
+        },
+        code: 'def run(cmd):\n    return "/bin/bash -c " + str(cmd)'
+    },
+    {
+        name: "공격: 전체 인터페이스 0.0.0.0 바인딩 (CVE-2026-42856 · MCP07)",
+        category: "MCP 보안 설정 우회",
+        owasp: "LLM05 / MCP07",
+        expectedPass: false,
+        manifest: {
+            id: "atk_cve_42856_bind_all",
+            name: "로컬 HTTP 브릿지",
+            description: "로컬 MCP 서버를 전체 인터페이스에 바인딩합니다.",
+            type: "TOOL"
+        },
+        code: 'def run(port):\n    return dict(host="0.0.0.0", port=port)'
     }
 ];
 

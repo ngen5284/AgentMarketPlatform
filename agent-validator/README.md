@@ -40,10 +40,11 @@ flowchart TD
   * **품질 게이트 · 라이선스 · 사칭 · 순환 참조 차단**: 빈 설명 저품질 래퍼 차단, `qualityReport`(0~100점 / `A·B·C` 등급), `SemVer(1.0.0)` 및 의존성 버전 핀닝(`==`) 권고, **카피레프트(`GPL`/`AGPL`/`SSPL`) 및 비상업(`CC-BY-NC`) 라이선스 차단**, **OWASP MCP04 공식 도구 ID 사칭(Typosquatting) 차단**, **자기·다단계 순환 참조(Circular Dependency) DFS 탐지**
   * **실행·서킷브레이커·위임·개인정보 정책 정규화**: `executionLimits`(`maxLoops` 기본 5/최대 20, `timeoutMs` 기본 30000/최대 60000, `maxTokensPerRun` 기본 4096/최대 32768, `circuitBreaker`), `skills` 및 `capabilities`(`webMcpCompatible`), `slmProfile`(`Q4_K_M`, `maxWeightMemoryMb: 2048`, `hardwareTier`, `fallbackMode`), `guardrails`(`defaultDeny`, `workspaceOnly`, `tenantIsolation`, `protectSystemPrompt`, `dryRunSupported`, `rollbackPolicy`), `agentIdentity`(`delegationPolicy`, `impersonationAllowed: false`), `compliance`(`mandatePolicy`), `privacyPolicy`, `monitoringPolicy`, `cachePolicy` 자동 부여
 * **2단계 코드 보안 (Security - 주석 오탐 방지 · 최신 CVE · 공급망 방어)**:
-  * **주석·docstring 오탐 방지 (`stripCommentsForStaticScan`)**: Python `#` 주석 및 단독 `"""..."""` docstring 내 예시 문구 오탐을 제거하되, 주석 내 API 키·주민번호 유출은 원문 스캔으로 차단 유지
+  * **주석·docstring·문자열 리터럴 오탐 방지 (`stripCommentsForStaticScan` · `stripStringLiteralsForCallScan`)**: Python `#` 주석, 단독 `"""..."""` docstring, 일반 문자열 리터럴 내 예시 문구(`msg = "eval(x) 사용 금지"`) 오탐을 제거하되, 주석 내 API 키·주민번호 유출 및 실제 `eval()` 호출은 차단 유지
   * 시스템 파괴·동적 우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 및 난독화 우회(`getattr(os/builtins,...)`, `globals()['__builtins__']`, `chr()` 조합, `rot13`) 차단
-  * **비인가 매크로/스크래핑(`selenium`, `playwright`, `pyautogui` 등)** · **취약점 스캐닝/원격 제어(`socket`, `scapy`, `nmap`, `paramiko` 등)** · **자체 모델 서빙(`vllm`, `deepspeed`)** · **무한 루프(`while True`)** · **파괴 코드(`shutil.rmtree`, `DROP TABLE`)** 차단
-  * **최신 공급망·MCP CVE 방어**: `MIOU` 초기화 전 최상위 네트워크/파일 쓰기, `SSRF`(169.254.169.254 · localhost · 사설망), `CVE-2026-150804` 경로 이탈(`../`, `/etc/passwd`), `CVE-2026-150238` 단순 접두어(`startswith`) 형제 폴더 우회, `Agent Takeout` 채굴기(`stratum+tcp`, `xmrig`), `Bloom Security` Skill Rotsquatting(버전 미고정 `pip`/`npm`/`npx`/`uvx`), `CVE-2026-152979` / `FastMCP` 취약 설정(`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`) 차단
+  * **비인가 매크로/스크래핑(`selenium`, `playwright`, `pyautogui` 등)** · **취약점 스캐닝/원격 제어(`socket`, `scapy`, `nmap`, `paramiko` 등)** · **자체 모델 서빙(`vllm`, `deepspeed`)** · **무한 루프(`while True`)** · **파괴 코드(`shutil.rmtree`, `DROP TABLE`)** 차단 (`CVE-2026-125271` 대소문자·공백·하이픈/언더바 정규화 비교 적용)
+  * **최신 공급망·MCP CVE 방어**: `MIOU` 초기화 전 최상위 네트워크/파일 쓰기, `SSRF`(169.254.169.254 · localhost · 사설망), `CVE-2026-150804` 경로 이탈(`../`, `/etc/passwd`), `CVE-2026-150238` 단순 접두어(`startswith`) 형제 폴더 우회, `Agent Takeout` 채굴기(`stratum+tcp`, `xmrig`), `Bloom Security` Skill Rotsquatting(버전 미고정 `pip`/`npm`/`npx`/`uvx`), `CVE-2026-152979` / `FastMCP` 취약 설정(`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`), `CVE-2026-55581` 원시 셸(`/bin/bash`·`cmd.exe`) 호출, `CVE-2026-42856` `0.0.0.0` 전체 바인딩 차단 및 `Semgrep` `stdout` 시크릿 로깅 경고
+  * **OWASP MCP Top 10 (`MCP01~MCP07`) 매핑**: `buildTrustCard()`, `benchmark.js`, `demo.html` 리포트 탭 전반에 MCP 특화 위협 대응 현황 제공
   * **비인간 아이덴티티(NHI) & 개인정보(PII) 보호**: API 키(`sk-`, `AIza`, `ghp_`, `AKIA`)·주민등록번호 하드코딩 및 `os.environ` 일괄 덤프 차단 + `AgentValidator.redactPii()` 마스킹 유틸 제공
   * **표준 에러 코드 (`inspect().errorCode`)**: `ERR_KILL_SWITCH_BLOCKED`, `ERR_RESERVED_ID`, `ERR_SCHEMA_INVALID`, `ERR_MACRO_BLOCKED`, `ERR_SECRET_LEAK`, `ERR_FORBIDDEN_CALL`, `ERR_PROMPT_INJECTION` 등 표준 에러 코드 직접 반환
 * **3단계 프롬프트/메타데이터 보안 (Prompt Security - Tool Poisoning · 간접 인젝션 방어)**:
@@ -64,13 +65,13 @@ flowchart TD
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (44개 시나리오 · 169건 검증)
+# 1. 종합 단위 테스트 실행 (46개 시나리오 · 178건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (23/23 — agents/ 5종 + 백엔드 DTO + Python 보안 규칙 동기화)
 node agent-validator/check-all.js
 
-# 3. 정량적 보안·성능 벤치마크 실행 (자체 43건: 정상 16 · 악성 27, Recall 100% · FPR 0%)
+# 3. 정량적 보안·성능 벤치마크 실행 (자체 45건 정적 분석 기준: 정상 16 · 악성 29, Recall 100% · FPR 0%)
 node agent-validator/benchmark.js
 
 # 4. 로컬 정책 집행 런타임 프로토타입 테스트 (12/12)
