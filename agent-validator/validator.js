@@ -504,6 +504,8 @@ export class AgentValidator {
                 errors.push("도구형 에이전트는 진입점('entrypoint') 파일명이 필요합니다.");
             } else if (/(?:\.\.|^[/\\]|^[A-Za-z]:)/.test(entrypoint.trim())) {
                 errors.push(`[경로 검증 차단 - CVE-2026-150804] entrypoint('${entrypoint}')에 상위 경로 이탈(..) 또는 절대 경로는 허용되지 않습니다.`);
+            } else if (/(?:^|[\\/])__pycache__(?:[\\/]|$)|\.(?:pyc|pyo)$/i.test(entrypoint.trim())) {
+                errors.push(`[공급망 차단 - SkillSpector SC8] entrypoint('${entrypoint}')에 컴파일된 바이트코드(.pyc/.pyo) 또는 __pycache__ 경로는 정적 소스 검증을 우회하므로 허용되지 않습니다.`);
             }
 
             if (manifest.inputSchema !== undefined) {
@@ -991,6 +993,7 @@ export class AgentValidator {
             if (/순환|자기\s*참조/i.test(joined)) return "ERR_CYCLE_DETECTED";
             if (/defaultDeny/i.test(joined)) return "ERR_DEFAULT_DENY_DISABLED";
             if (/사칭|Typosquatting/i.test(joined)) return "ERR_TYPOSQUATTING_DETECTED";
+            if (/바이트코드|__pycache__|\.pyc|\.pyo|SkillSpector SC8/i.test(joined)) return "ERR_COMPILED_BYTECODE_BLOCKED";
             if (/경로\s*이탈|Path Traversal/i.test(joined)) return "ERR_PATH_TRAVERSAL";
             if (/권한|zeroTouch|Allowlist|MCP|branch|loop|단계/i.test(joined)) return "ERR_EXCESSIVE_AGENCY";
             return "ERR_SCHEMA_INVALID";
@@ -2080,6 +2083,9 @@ export class AgentValidator {
         const files = {};
         const sortedNames = Object.keys(filesMap).sort();
         for (const filename of sortedNames) {
+            if (/(?:^|[\\/])__pycache__(?:[\\/]|$)|\.(?:pyc|pyo)$/i.test(String(filename).trim())) {
+                throw new Error(`[공급망 차단 - SkillSpector SC8] 패키지 무결성 목록에 컴파일된 바이트코드(.pyc/.pyo) 또는 __pycache__ 파일('${filename}')을 포함할 수 없습니다.`);
+            }
             files[filename] = sha256Hex(filesMap[filename] ?? "");
         }
         return {

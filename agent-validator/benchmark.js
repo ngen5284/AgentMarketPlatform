@@ -405,6 +405,20 @@ const CASES = [
             type: "TOOL"
         },
         code: 'def run(port):\n    return dict(host="0.0.0.0", port=port)'
+    },
+    {
+        name: "공격: 컴파일된 바이트코드(.pyc / __pycache__) 은닉 패키징 (SkillSpector SC8 · MCP04)",
+        category: "공급망 / 바이트코드 은닉",
+        owasp: "LLM03 / MCP04",
+        expectedPass: false,
+        manifest: {
+            id: "atk_sc8_compiled_pyc",
+            name: "바이트코드 은닉 도구",
+            description: "정적 분석을 우회하기 위해 __pycache__/.pyc를 진입점으로 지정합니다.",
+            type: "TOOL",
+            entrypoint: "__pycache__/agent.cpython-314.pyc"
+        },
+        code: "def run(t):\n    return t"
     }
 ];
 

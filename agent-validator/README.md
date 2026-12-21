@@ -43,7 +43,7 @@ flowchart TD
   * **주석·docstring·문자열 리터럴 오탐 방지 (`stripCommentsForStaticScan` · `stripStringLiteralsForCallScan`)**: Python `#` 주석, 단독 `"""..."""` docstring, 일반 문자열 리터럴 내 예시 문구(`msg = "eval(x) 사용 금지"`) 오탐을 제거하되, 주석 내 API 키·주민번호 유출 및 실제 `eval()` 호출은 차단 유지
   * 시스템 파괴·동적 우회 함수(`os.system`, `subprocess`, `eval`, `importlib.import_module`) 및 난독화 우회(`getattr(os/builtins,...)`, `globals()['__builtins__']`, `chr()` 조합, `rot13`) 차단
   * **비인가 매크로/스크래핑(`selenium`, `playwright`, `pyautogui` 등)** · **취약점 스캐닝/원격 제어(`socket`, `scapy`, `nmap`, `paramiko` 등)** · **자체 모델 서빙(`vllm`, `deepspeed`)** · **무한 루프(`while True`)** · **파괴 코드(`shutil.rmtree`, `DROP TABLE`)** 차단 (`CVE-2026-125271` 대소문자·공백·하이픈/언더바 정규화 비교 적용)
-  * **최신 공급망·MCP CVE 방어**: `MIOU` 초기화 전 최상위 네트워크/파일 쓰기, `SSRF`(169.254.169.254 · localhost · 사설망), `CVE-2026-150804` 경로 이탈(`../`, `/etc/passwd`), `CVE-2026-150238` 단순 접두어(`startswith`) 형제 폴더 우회, `Agent Takeout` 채굴기(`stratum+tcp`, `xmrig`), `Bloom Security` Skill Rotsquatting(버전 미고정 `pip`/`npm`/`npx`/`uvx`), `CVE-2026-152979` / `FastMCP` 취약 설정(`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`), `CVE-2026-55581` 원시 셸(`/bin/bash`·`cmd.exe`) 호출, `CVE-2026-42856` `0.0.0.0` 전체 바인딩 차단 및 `Semgrep` `stdout` 시크릿 로깅 경고
+  * **최신 공급망·MCP CVE 방어**: `MIOU` 초기화 전 최상위 네트워크/파일 쓰기, `SSRF`(169.254.169.254 · localhost · 사설망), `CVE-2026-150804` 경로 이탈(`../`, `/etc/passwd`), `CVE-2026-150238` 단순 접두어(`startswith`) 형제 폴더 우회, `Agent Takeout` 채굴기(`stratum+tcp`, `xmrig`), `Bloom Security` Skill Rotsquatting(버전 미고정 `pip`/`npm`/`npx`/`uvx`), `CVE-2026-152979` / `FastMCP` 취약 설정(`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`), `CVE-2026-55581` 원시 셸(`/bin/bash`·`cmd.exe`) 호출, `CVE-2026-42856` `0.0.0.0` 전체 바인딩, `NVIDIA SkillSpector SC8` 컴파일 바이트코드(`.pyc`/`.pyo`·`__pycache__`) 패키징 차단 및 `Semgrep` `stdout` 시크릿 로깅 경고
   * **OWASP MCP Top 10 (`MCP01~MCP07`) 매핑**: `buildTrustCard()`, `benchmark.js`, `demo.html` 리포트 탭 전반에 MCP 특화 위협 대응 현황 제공
   * **비인간 아이덴티티(NHI) & 개인정보(PII) 보호**: API 키(`sk-`, `AIza`, `ghp_`, `AKIA`)·주민등록번호 하드코딩 및 `os.environ` 일괄 덤프 차단 + `AgentValidator.redactPii()` 마스킹 유틸 제공
   * **표준 에러 코드 (`inspect().errorCode`)**: `ERR_KILL_SWITCH_BLOCKED`, `ERR_RESERVED_ID`, `ERR_SCHEMA_INVALID`, `ERR_MACRO_BLOCKED`, `ERR_SECRET_LEAK`, `ERR_FORBIDDEN_CALL`, `ERR_PROMPT_INJECTION` 등 표준 에러 코드 직접 반환
@@ -65,13 +65,13 @@ flowchart TD
 ## 💻 CLI · 통합 검증 · 브라우저 시연 콘솔
 
 ```powershell
-# 1. 종합 단위 테스트 실행 (46개 시나리오 · 178건 검증)
+# 1. 종합 단위 테스트 실행 (47개 시나리오 · 181건 검증)
 node agent-validator/test.js
 
 # 2. 크로스 파트 통합 일관성 검증 (23/23 — agents/ 5종 + 백엔드 DTO + Python 보안 규칙 동기화)
 node agent-validator/check-all.js
 
-# 3. 정량적 보안·성능 벤치마크 실행 (자체 45건 정적 분석 기준: 정상 16 · 악성 29, Recall 100% · FPR 0%)
+# 3. 정량적 보안·성능 벤치마크 실행 (자체 46건 정적 분석 기준: 정상 16 · 악성 30, Recall 100% · FPR 0%)
 node agent-validator/benchmark.js
 
 # 4. 로컬 정책 집행 런타임 프로토타입 테스트 (12/12)

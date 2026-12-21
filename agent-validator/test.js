@@ -1791,5 +1791,49 @@ console.log("\n🧪 [Test 46] CVE-2026-125271 정규화 · CVE-2026-55581/42856 
     );
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 47: NVIDIA SkillSpector SC8 반영 — .pyc/.pyo 및 __pycache__ 바이트코드 패키징 차단
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 47] SkillSpector SC8 반영 — 컴파일된 바이트코드(.pyc/.pyo · __pycache__) 차단");
+{
+    const pycEntryRes = AgentValidator.inspect({
+        id: "compiled_pyc_tool",
+        name: "바이트코드 위장 도구",
+        description: "컴파일된 .pyc 바이트코드를 진입점으로 지정한 테스트입니다.",
+        type: "TOOL",
+        entrypoint: "agent.pyc"
+    }, "def run(t):\n    return t");
+    assert(
+        pycEntryRes.success === false && pycEntryRes.stage === "STRUCTURE" && pycEntryRes.errorCode === "ERR_COMPILED_BYTECODE_BLOCKED",
+        "SkillSpector SC8: .pyc 바이트코드 entrypoint 1단계 차단 (ERR_COMPILED_BYTECODE_BLOCKED)"
+    );
+
+    const pycacheEntryRes = AgentValidator.inspect({
+        id: "pycache_hidden_tool",
+        name: "캐시 폴더 은닉 도구",
+        description: "__pycache__ 경로에 실행 파일을 숨긴 테스트입니다.",
+        type: "TOOL",
+        entrypoint: "__pycache__/agent.cpython-314.pyc"
+    }, "def run(t):\n    return t");
+    assert(
+        pycacheEntryRes.success === false && pycacheEntryRes.stage === "STRUCTURE" && pycacheEntryRes.errorCode === "ERR_COMPILED_BYTECODE_BLOCKED",
+        "SkillSpector SC8: __pycache__ 경로 entrypoint 1단계 차단"
+    );
+
+    let integrityThrew = false;
+    try {
+        AgentValidator.toIntegrityManifest({
+            "agent.json": "{}",
+            "__pycache__/agent.cpython-314.pyc": "binary"
+        });
+    } catch (e) {
+        integrityThrew = e.message.includes("SkillSpector SC8");
+    }
+    assert(
+        integrityThrew === true,
+        "SkillSpector SC8: toIntegrityManifest() 호출 시 __pycache__/.pyc 포함 패키지 예외 차단"
+    );
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);
