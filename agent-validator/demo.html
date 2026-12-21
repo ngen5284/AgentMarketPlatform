@@ -79,7 +79,9 @@
       line-height: 1.55;
     }
     .topbar {
-      background: var(--surface);
+      background: color-mix(in srgb, var(--surface) 86%, transparent);
+      backdrop-filter: blur(10px);
+      -webkit-backdrop-filter: blur(10px);
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 0;
@@ -147,10 +149,12 @@
       padding: 22px 20px 56px;
     }
     .hero {
+      position: relative;
+      overflow: hidden;
       background: var(--surface);
       border: 1px solid var(--border);
-      border-radius: 12px;
-      padding: 20px 22px;
+      border-radius: 14px;
+      padding: 22px 24px;
       box-shadow: var(--shadow);
       margin-bottom: 20px;
       display: flex;
@@ -158,6 +162,73 @@
       align-items: center;
       justify-content: space-between;
       gap: 16px;
+    }
+    .hero::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      background-image:
+        linear-gradient(to right, color-mix(in srgb, var(--border) 42%, transparent) 1px, transparent 1px),
+        linear-gradient(to bottom, color-mix(in srgb, var(--border) 42%, transparent) 1px, transparent 1px);
+      background-size: 28px 28px;
+      mask-image: radial-gradient(ellipse 85% 75% at 50% 0%, #000 35%, transparent 100%);
+      -webkit-mask-image: radial-gradient(ellipse 85% 75% at 50% 0%, #000 35%, transparent 100%);
+    }
+    .hero > * { position: relative; z-index: 1; }
+    @keyframes fadeSlideUp {
+      from { opacity: 0; transform: translateY(7px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+    @keyframes shimmerSweep {
+      0% { transform: translateX(-120%); }
+      100% { transform: translateX(220%); }
+    }
+    @keyframes subtlePulse {
+      0%, 100% { opacity: 1; }
+      50% { opacity: 0.4; }
+    }
+    .live-dot {
+      width: 6px;
+      height: 6px;
+      border-radius: 999px;
+      background: var(--green);
+      display: inline-block;
+      animation: subtlePulse 2.2s ease-in-out infinite;
+    }
+    .stagger-in { animation: fadeSlideUp 0.38s cubic-bezier(0.16, 1, 0.3, 1) both; }
+    .stagger-in:nth-child(2) { animation-delay: 45ms; }
+    .stagger-in:nth-child(3) { animation-delay: 90ms; }
+    .stagger-in:nth-child(4) { animation-delay: 135ms; }
+    .stagger-in:nth-child(5) { animation-delay: 180ms; }
+    .stagger-in:nth-child(6) { animation-delay: 225ms; }
+    .ico-box {
+      width: 28px;
+      height: 28px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      flex: none;
+    }
+    .panel-swap { animation: fadeSlideUp 0.28s cubic-bezier(0.16, 1, 0.3, 1) both; }
+    .nav-tabs button, .btn { display: inline-flex; align-items: center; gap: 6px; }
+    .svg-ico { width: 15px; height: 15px; flex: none; display: inline-block; vertical-align: middle; }
+    .btn.primary { position: relative; overflow: hidden; }
+    .btn.primary::after {
+      content: "";
+      position: absolute;
+      inset: 0;
+      width: 45%;
+      background: linear-gradient(90deg, transparent, rgba(255,255,255,0.22), transparent);
+      transform: translateX(-120%);
+      pointer-events: none;
+    }
+    .btn.primary:hover::after { animation: shimmerSweep 0.72s cubic-bezier(0.16, 1, 0.3, 1); }
+    @media (prefers-reduced-motion: reduce) {
+      .panel-swap, .stagger-in, .live-dot, .btn.primary:hover::after { animation: none !important; }
     }
     .hero-copy { max-width: 620px; }
     .hero-tag {
@@ -226,6 +297,8 @@
 
     .scenario-list { display: flex; flex-direction: column; gap: 8px; }
     .scenario-item {
+      position: relative;
+      overflow: hidden;
       width: 100%;
       text-align: left;
       background: var(--surface);
@@ -233,14 +306,29 @@
       border-radius: 10px;
       padding: 11px 13px;
       cursor: pointer;
-      transition: 0.15s;
+      transition: transform 0.2s cubic-bezier(0.16, 1, 0.3, 1), border-color 0.2s ease, background 0.2s ease;
       color: var(--ink);
     }
-    .scenario-item:hover { border-color: var(--blue); background: var(--surface-2); }
+    .scenario-item::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 0.25s ease;
+      background: radial-gradient(
+        200px circle at var(--mx, 50%) var(--my, 50%),
+        color-mix(in srgb, var(--blue) 14%, transparent),
+        transparent 70%
+      );
+    }
+    .scenario-item:hover::before { opacity: 1; }
+    .scenario-item:hover { border-color: var(--blue); transform: translateY(-1px); }
     .scenario-item.active {
       border-color: var(--blue);
       background: var(--blue-soft);
     }
+    .scenario-name-wrap { display: inline-flex; align-items: center; gap: 7px; min-width: 0; }
     .scenario-top {
       display: flex;
       align-items: center;
@@ -604,12 +692,12 @@
       </div>
       <div class="nav-right">
         <nav class="nav-tabs" id="mainNav">
-          <button class="active" data-view="showcase">🛡️ 검증 · HITL 시연</button>
-          <button data-view="upload">📤 직접 업로드 검사</button>
-          <button data-view="report">📊 성능 · OWASP 리포트</button>
+          <button class="active" data-view="showcase"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg>검증 · HITL 시연</button>
+          <button data-view="upload"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>직접 업로드 검사</button>
+          <button data-view="report"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><line x1="18" y1="20" x2="18" y2="10"/><line x1="12" y1="20" x2="12" y2="4"/><line x1="6" y1="20" x2="6" y2="14"/></svg>성능 · OWASP 리포트</button>
         </nav>
-        <span class="pill blue" id="headerIdentityBadge" title="외부 의존성 0개 · 순수 ES Module 정적 검증 엔진">🛡️ 정적 검증 엔진 · Zero-Dependency</span>
-        <button class="btn" id="themeBtn" type="button" title="다크/라이트 테마 전환" aria-label="다크/라이트 테마 전환">🌙</button>
+        <span class="pill blue" id="headerIdentityBadge" title="외부 의존성 0개 · 순수 ES Module 정적 검증 엔진"><span class="live-dot"></span>정적 검증 엔진 · Zero-Dependency</span>
+        <button class="btn" id="themeBtn" type="button" title="다크/라이트 테마 전환" aria-label="다크/라이트 테마 전환"></button>
       </div>
     </div>
   </header>
@@ -664,13 +752,13 @@
         <div class="policy-row" id="policyRow"></div>
 
         <div id="simBox" class="sim-box">
-          <h4>▶ 안전 실행 &amp; HITL 승인 흐름 시뮬레이션</h4>
+          <h4>안전 실행 &amp; HITL 승인 흐름 시뮬레이션</h4>
           <p style="margin:0 0 6px;font-size:0.78rem;color:var(--subtle);">원클릭 스타터 프롬프트 또는 직접 입력으로 안전 실행을 테스트하세요</p>
           <div id="starterChips" class="starter-chips"></div>
           <div class="sim-row">
             <textarea id="simInput" rows="2" placeholder="에이전트에게 전달할 작업 입력을 적어보세요"></textarea>
-            <button class="btn" id="piiSampleBtn" type="button" title="주민번호·연락처·이메일이 포함된 샘플 입력 후 자동 마스킹 확인">🔒 PII 샘플</button>
-            <button class="btn" id="copySampleBtn" type="button" title="원클릭 샘플 프롬프트 복사">📋 샘플 복사</button>
+            <button class="btn" id="piiSampleBtn" type="button" title="주민번호·연락처·이메일이 포함된 샘플 입력 후 자동 마스킹 확인">PII 샘플</button>
+            <button class="btn" id="copySampleBtn" type="button" title="원클릭 샘플 프롬프트 복사">샘플 복사</button>
             <button class="btn primary" id="simRunBtn">안전 테스트 실행</button>
           </div>
           <div id="simProgressWrap" class="sim-progress hidden">
@@ -682,16 +770,16 @@
             <div id="simStepLog" class="sim-log"></div>
           </div>
           <div id="hitlGate" class="hitl-gate hidden" role="alertdialog" aria-labelledby="hitlGateTitle" tabindex="-1">
-            <h5 id="hitlGateTitle">⏸️ 도구 호출(Tool Call) 파라미터 사전 승인 (HITL)</h5>
+            <h5 id="hitlGateTitle">도구 호출(Tool Call) 파라미터 사전 승인 (HITL)</h5>
             <p id="hitlText"></p>
             <pre id="hitlParamsView" class="hitl-params"></pre>
             <div id="inspectorWrap" class="hidden">
-              <label class="hitl-inspector-label" for="hitlInspector">🔎 1단계 중간 데이터 인스펙터 (직접 수정 후 다음 단계로 전달 가능)</label>
+              <label class="hitl-inspector-label" for="hitlInspector">1단계 중간 데이터 인스펙터 (직접 수정 후 다음 단계로 전달 가능)</label>
               <textarea id="hitlInspector" class="hitl-inspector" rows="3"></textarea>
             </div>
             <div class="sim-row">
-              <button class="btn ok" id="hitlApproveBtn">✅ 허용 후 계속 실행</button>
-              <button class="btn danger" id="hitlAbortBtn">🛑 거부 · 작업 중단</button>
+              <button class="btn ok" id="hitlApproveBtn">허용 후 계속 실행</button>
+              <button class="btn danger" id="hitlAbortBtn">거부 · 작업 중단</button>
             </div>
           </div>
           <div id="simResult" class="sim-result hidden"></div>
@@ -699,13 +787,13 @@
 
         <div id="integrityCard" class="integrity-card">
           <div class="integrity-head">
-            <h4>🔐 발급된 표준 패키지 무결성 (SHA-256)</h4>
-            <div style="display:flex;gap:6px;align-items:center;">
+            <h4>발급된 표준 패키지 무결성 (SHA-256)</h4>
+            <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap;">
               <span class="pill ok" id="integrityStatusPill">SHA-256 발급 완료</span>
-              <button class="btn" id="downloadPkgBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">⬇️ agent.json 다운로드</button>
-              <button class="btn" id="inlineTamperBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">🧪 변조 탐지 확인</button>
-              <button class="btn" id="versionDiffBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">📈 권한 상승 Diff 시연</button>
-              <button class="btn danger" id="killSwitchBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">🚨 Kill Switch 시연</button>
+              <button class="btn" id="downloadPkgBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">agent.json 다운로드</button>
+              <button class="btn" id="inlineTamperBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">변조 탐지 확인</button>
+              <button class="btn" id="versionDiffBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">권한 상승 Diff</button>
+              <button class="btn danger" id="killSwitchBtn" type="button" style="padding:4px 10px;font-size:0.76rem;">Kill Switch 시연</button>
             </div>
           </div>
           <div class="hash-grid">
@@ -722,12 +810,12 @@
         </div>
 
         <details class="dev-drawer">
-          <summary>🔧 개발자 스펙 및 연동 JSON 보기 (agent.json v2.2.0 · 백엔드 연동 DTO · 패키지 무결성 검증)</summary>
+          <summary>개발자 스펙 및 연동 JSON 보기 (agent.json v2.2.0 · 백엔드 연동 DTO · 패키지 무결성 검증)</summary>
           <div class="sub-tabs" id="devTabs">
             <button class="active" data-tab="pkg">agent.json (v2.2.0)</button>
             <button data-tab="dto">백엔드 연동 DTO</button>
             <button data-tab="integrity">패키지 무결성 (integrity.json)</button>
-            <button id="tamperBtn" type="button">🧪 코드 변조 탐지 테스트</button>
+            <button id="tamperBtn" type="button">코드 변조 탐지 테스트</button>
           </div>
           <pre class="code-view" id="devOutput">{}</pre>
         </details>
@@ -738,10 +826,10 @@
     <section id="view-upload" class="card hidden">
       <h3 class="card-title">에이전트 파일 또는 명세 직접 검사 <span class="pill gray">브라우저 내 즉시 검증</span></h3>
       <div class="starter-chips" style="margin-bottom: 14px;" id="uploadPresets">
-        <button class="starter-chip" type="button" data-preset="ok">✅ 정상 샘플</button>
-        <button class="starter-chip" type="button" data-preset="macro">🤖 매크로 차단 샘플</button>
-        <button class="starter-chip" type="button" data-preset="secret">🔑 API 키 유출 샘플</button>
-        <button class="starter-chip" type="button" data-preset="injection">🎭 프롬프트 인젝션 샘플</button>
+        <button class="starter-chip" type="button" data-preset="ok">정상 샘플</button>
+        <button class="starter-chip" type="button" data-preset="macro">매크로 차단 샘플</button>
+        <button class="starter-chip" type="button" data-preset="secret">API 키 유출 샘플</button>
+        <button class="starter-chip" type="button" data-preset="injection">프롬프트 인젝션 샘플</button>
       </div>
       <div class="form-grid">
         <div class="field">
@@ -1029,21 +1117,34 @@
     const simResultEl = document.getElementById("simResult");
     const devOutputEl = document.getElementById("devOutput");
 
+    const SCENARIO_ICONS = {
+      ok: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="var(--green)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/><path d="m9 15 2 2 4-4"/></svg>`,
+      warn: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="var(--amber)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><line x1="12" y1="8" x2="12" y2="12"/><line x1="12" y1="16" x2="12.01" y2="16"/></svg>`,
+      bad: `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="var(--red)" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><line x1="4.93" y1="4.93" x2="19.07" y2="19.07"/></svg>`
+    };
+
     function renderScenarioButtons() {
       safeListEl.innerHTML = "";
       blockedListEl.innerHTML = "";
       SCENARIOS.forEach((sc, idx) => {
         const btn = document.createElement("button");
-        btn.className = "scenario-item" + (idx === activeIndex ? " active" : "");
+        btn.className = "scenario-item stagger-in" + (idx === activeIndex ? " active" : "");
         const badgeCls = sc.badgeClass || (sc.safe ? "ok" : "bad");
         const badgeLabel = sc.badgeText || (sc.safe ? "안전 통과" : "자동 차단");
+        const cleanTitle = sc.title.replace(/^[^\uAC00-\uD7A3A-Za-z0-9]+/, "").trim();
+        const ico = SCENARIO_ICONS[badgeCls] || SCENARIO_ICONS.bad;
         btn.innerHTML = `
           <div class="scenario-top">
-            <span class="scenario-name">${sc.title}</span>
+            <span class="scenario-name-wrap"><span class="ico-box">${ico}</span><span class="scenario-name">${cleanTitle}</span></span>
             <span class="pill ${badgeCls}">${badgeLabel}</span>
           </div>
           <div class="scenario-desc">${sc.sub}</div>
         `;
+        btn.onmousemove = (e) => {
+          const r = btn.getBoundingClientRect();
+          btn.style.setProperty("--mx", `${e.clientX - r.left}px`);
+          btn.style.setProperty("--my", `${e.clientY - r.top}px`);
+        };
         btn.onclick = () => {
           activeIndex = idx;
           renderScenarioButtons();
@@ -1103,21 +1204,21 @@
       simInputEl.value = sc.defaultInput || "";
 
       if (res.stage === "STRUCTURE") {
-        setStage("st1", "fail", "❌ 실패", res.structure.errors[0]);
-        setStage("st2", "skip", "⏭️ 생략", "1단계 반려로 중단됨");
-        setStage("st3", "skip", "⏭️ 생략", "1단계 반려로 중단됨");
+        setStage("st1", "fail", "실패", res.structure.errors[0]);
+        setStage("st2", "skip", "생략", "1단계 반려로 중단됨");
+        setStage("st3", "skip", "생략", "1단계 반려로 중단됨");
       } else if (res.stage === "SECURITY") {
-        setStage("st1", "pass", "✅ 통과", "구조·권한 규격 적합");
-        setStage("st2", "fail", "❌ 차단", res.security.blockedReasons[0]);
-        setStage("st3", "skip", "⏭️ 생략", "2단계 차단으로 중단됨");
+        setStage("st1", "pass", "통과", "구조·권한 규격 적합");
+        setStage("st2", "fail", "차단", res.security.blockedReasons[0]);
+        setStage("st3", "skip", "생략", "2단계 차단으로 중단됨");
       } else if (res.stage === "PROMPT_SECURITY") {
-        setStage("st1", "pass", "✅ 통과", "구조·권한 규격 적합");
-        setStage("st2", "pass", "✅ 통과", "악성 코드 없음");
-        setStage("st3", "fail", "❌ 차단", res.promptSecurity.findings[0]);
+        setStage("st1", "pass", "통과", "구조·권한 규격 적합");
+        setStage("st2", "pass", "통과", "악성 코드 없음");
+        setStage("st3", "fail", "차단", res.promptSecurity.findings[0]);
       } else {
-        setStage("st1", "pass", "✅ 통과", "스키마 · Allowlist 확인");
-        setStage("st2", "pass", "✅ 통과", "매크로·해킹·키유출 없음");
-        setStage("st3", "pass", "✅ 통과", "프롬프트·설명 오염 없음");
+        setStage("st1", "pass", "통과", "스키마 · Allowlist 확인");
+        setStage("st2", "pass", "통과", "매크로·해킹·키유출 없음");
+        setStage("st3", "pass", "통과", "프롬프트·설명 오염 없음");
       }
 
       const norm = res.structure?.normalizedManifest;
@@ -1149,13 +1250,13 @@
 
       if (res.success) {
         if (norm.requiresConfirmation) {
-          verdictBox.className = "verdict warn";
-          verdictTitle.textContent = "⚠️ 조건부 등록 승인 — 실행 시 사용자 승인(HITL) 필수";
+          verdictBox.className = "verdict warn panel-swap";
+          verdictTitle.textContent = "조건부 등록 승인 — 실행 시 사용자 승인(HITL) 필수";
           verdictDesc.textContent =
             "고위험(CRITICAL) 또는 외부 도구 호출이 포함되어 실행 시 사용자 최종 승인(HITL)과 격리 샌드박스 강제 대상으로 설정됩니다.";
         } else {
-          verdictBox.className = "verdict ok";
-          verdictTitle.textContent = "✅ 안전 등록 승인 — 즉시 실행 가능한 에이전트입니다";
+          verdictBox.className = "verdict ok panel-swap";
+          verdictTitle.textContent = "안전 등록 승인 — 즉시 실행 가능한 에이전트입니다";
           verdictDesc.textContent =
             "저위험 읽기 전용 도구로 판정되어 최소 권한(Default-Deny) · 격리 샌드박스 정책으로 등록 승인됩니다.";
         }
@@ -1173,7 +1274,7 @@
           const cBtn = document.createElement("button");
           cBtn.type = "button";
           cBtn.className = "starter-chip";
-          cBtn.textContent = `💬 ${pText.length > 26 ? `${pText.slice(0, 26)}...` : pText}`;
+          cBtn.textContent = pText.length > 28 ? `${pText.slice(0, 28)}...` : pText;
           cBtn.title = pText;
           cBtn.onclick = () => { simInputEl.value = pText; };
           chipsEl.appendChild(cBtn);
@@ -1188,8 +1289,8 @@
           "agent.py": sc.code
         });
       } else {
-        verdictBox.className = "verdict bad";
-        verdictTitle.textContent = "❌ 보안 정책 위반으로 등록이 차단되었습니다";
+        verdictBox.className = "verdict bad panel-swap";
+        verdictTitle.textContent = "보안 정책 위반으로 등록이 차단되었습니다";
         verdictDesc.textContent = res.summary;
         simBox.classList.add("hidden");
         integrityCard.classList.add("hidden");
@@ -1661,9 +1762,11 @@
 
     const themeBtn = document.getElementById("themeBtn");
     const prefersDark = () => window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+    const SUN_SVG = `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M4.93 4.93l1.41 1.41M17.66 17.66l1.41 1.41M2 12h2M20 12h2M6.34 17.66l-1.41 1.41M19.07 4.93l-1.41 1.41"/></svg>`;
+    const MOON_SVG = `<svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79z"/></svg>`;
     function syncThemeBtn() {
       const cur = document.documentElement.getAttribute("data-theme") || (prefersDark() ? "dark" : "light");
-      themeBtn.textContent = cur === "dark" ? "☀️" : "🌙";
+      themeBtn.innerHTML = cur === "dark" ? SUN_SVG : MOON_SVG;
     }
     themeBtn.onclick = () => {
       const cur = document.documentElement.getAttribute("data-theme") || (prefersDark() ? "dark" : "light");
