@@ -26,7 +26,7 @@
 |---|---|---:|---|
 | 종합 단위 테스트 | `node agent-validator/test.js` | **199 / 199** | 50개 시나리오 (구조·보안·프롬프트·ZIP·백엔드 규격) |
 | 크로스 파트 일관성 | `node agent-validator/check-all.js` | **26 / 26** | `agents/` 5종 + 2번 백엔드 Java + 4번 Python + ZIP 라운드트립 |
-| 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **52 / 52** | 정상 18 · 악성 34 / **Recall 100% · FPR 0% · 평균 < 1 ms** |
+| 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **52 / 52** | 정상 18 · 악성 34 / **Recall 100% · FPR 0% · 평균 1.119 ms (최대 9.547 ms)** |
 | 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **12 / 12** | 서킷 브레이커 · Kill Switch · Dry-Run 프로토타입 |
 
 > 자체 정적 분석 벤치마크 기준 수치이며, 런타임 동적 우회까지 보장하지는 않습니다.
@@ -40,7 +40,7 @@
 | `validator.js` | 3단계 검증 엔진(`inspect`), 백엔드 스키마/Browser Package 1.0 검증, `.zip` 패키지 검증(`inspectZipPackage`), 패키징(`Schema v2.2.0`), Trust Card, A2A 변환 |
 | `zip.js` | Zero-Dependency ZIP 파서·빌더 (`parseZipBuffer`, `createZipBuffer`) — Zip Slip, Zip Bomb, Unix 심볼릭 링크, 대소문자 충돌 방어 |
 | `cli.js` | 로컬 폴더 / `manifest.json` / `.zip` 패키지 즉시 검증 및 변환 CLI |
-| `demo.html` | 브라우저 실시간 시연 콘솔 (시나리오 시연 · HITL 체험 · `.zip` 드래그&드롭 검사 · OWASP 리포트) |
+| `demo.html` | 브라우저 실시간 시연 콘솔 (8종 시나리오 시연 · HITL 체험 · `.zip` 드래그&드롭 검사 · OWASP MCP Top 10 리포트) |
 | `runtime.js` / `runtime.test.js` | 정책 집행 로컬 런타임 프로토타입(서킷 브레이커·Kill Switch·Dry-Run) 및 단위 테스트 |
 | `test.js` / `check-all.js` / `benchmark.js` | 단위 테스트, 크로스 파트 정합성 검증, 정량적 보안·성능 벤치마크 (GitHub Actions CI 연동) |
 
@@ -72,8 +72,8 @@ flowchart TD
   - `BrowserPackageValidationService`: `manifest.json` 10필드 + `workflow.json` (`sequential-json`, `steps` 1~128개, 이전 단계 `ref`만 허용, 예약 ID 차단 + LLM 단계 프롬프트 인젝션 검사).
 - **권한 · 파이프라인 · 공급망 통제**:
   - 와일드카드(`*`, `all`) 권한 및 `allowedDomains` 와일드카드 차단, `ALLOWED_MCP_SERVERS` Allowlist 적용.
-  - 완전 무인(`zeroTouch`), 자체 대형 모델 호스팅(`selfHostLargeModel`), 복잡한 분기/반복(`branch`/`loop`), 순환 참조(DFS), 카피레프트(`GPL`/`AGPL`/`SSPL`)·비상업(`CC-BY-NC`) 라이선스, 공식 도구 사칭(Typosquatting) 차단.
-  - 품질 게이트(`qualityReport` 0~100점 / `A·B·C` 등급) 및 `executionLimits`, `guardrails`, `agentIdentity`, `privacyPolicy` 자동 정규화.
+  - 완전 무인(`zeroTouch`), 자체 대형 모델 호스팅(`selfHostLargeModel`), 복잡한 분기/반복(`branch`/`loop`), 순환 참조(DFS), 카피레프트 6종(`GPL`/`AGPL`/`SSPL`)·비상업 3종(`CC-BY-NC`/`CC-BY-NC-SA`/`CC-BY-NC-ND`) 라이선스, 공식 도구 사칭(Typosquatting) 차단.
+  - 품질 게이트(`qualityReport` 0~100점 / `A·B·C` 등급) 및 `executionLimits`(`maxLoops: 5`, `timeoutMs: 30000`, `maxTokensPerRun: 4096`), `guardrails`(`requireApprovalBeforeExternalCall`), `agentIdentity`, `privacyPolicy` 자동 정규화.
 
 ### 2단계 · 코드 보안 검사 (`validateSecurity`)
 - **주석·문자열 리터럴 오탐 방지**: Python `#` 주석, docstring, 일반 문자열 리터럴(`msg = "eval(x) 금지"`) 오탐을 제거하면서도 주석 내 API 키·주민번호 유출과 실제 위험 호출은 유지.
@@ -88,7 +88,7 @@ flowchart TD
 ### 위험도 분류 · 패키징 · 표준 변환
 - **위험도 3단계(`LOW` / `MEDIUM` / `CRITICAL`)**: 권한·키워드·`webMcpHints` 기반으로 `requiresConfirmation`(HITL), `sandboxRequired`, `sensitiveDataFlag`, `auditPolicy` 정책값 자동 부여.
 - **무결성 · 거버넌스 유틸**: `buildDownloadPackage()`(`Schema v2.2.0`, `codeHash` / `toolDefinitionHash` / `packageHash`), `verifyPackageIntegrity()`, `revalidatePackage()`, `compareVersionSecurity()`(버전 권한 상승 Diff), `validateDelegationScope()`(IETF PEDIGREE), `buildTrustCard()`(OWASP MCP Top 10 매핑), `toA2AAgentCard()`(Google A2A `v0.2.6`).
-- **표준 에러 코드(`errorCode`)**: `ERR_ZIP_BOMB`, `ERR_ZIP_INVALID`, `ERR_INTEGRITY_MISMATCH`, `ERR_BROWSER_PACKAGE_INVALID`, `ERR_COMPILED_BYTECODE_BLOCKED`, `ERR_PATH_TRAVERSAL`, `ERR_MACRO_BLOCKED`, `ERR_SECRET_LEAK`, `ERR_PROMPT_INJECTION`, `ERR_RESERVED_ID` 등 일관된 코드 반환.
+- **표준 에러 코드(`errorCode` · 실제 반환 28종)**: `ERR_ZIP_BOMB`, `ERR_ZIP_INVALID`, `ERR_INTEGRITY_MISMATCH`, `ERR_BROWSER_PACKAGE_INVALID`, `ERR_COMPILED_BYTECODE_BLOCKED`, `ERR_PATH_TRAVERSAL`, `ERR_MACRO_BLOCKED`, `ERR_SECRET_LEAK`, `ERR_PROMPT_INJECTION`, `ERR_CYCLE_DETECTED`, `ERR_DEFAULT_DENY_DISABLED`, `ERR_RESERVED_ID` 등 일관된 코드 반환.
 
 ---
 
@@ -113,8 +113,12 @@ node agent-validator/cli.js my-agent.zip
 node agent-validator/cli.js my-browser-agent.zip --browser-package
 node agent-validator/cli.js agents/paper_summarizer --package
 node agent-validator/cli.js agents/paper_summarizer --backend-dto
+node agent-validator/cli.js agents/paper_summarizer --write-integrity
+node agent-validator/cli.js agents/paper_summarizer --diff <prevDir>
+node agent-validator/cli.js agents/paper_summarizer --revalidate
 node agent-validator/cli.js agents/paper_summarizer --trust-card
 node agent-validator/cli.js agents/paper_summarizer --a2a-card
+node agent-validator/cli.js agents/paper_summarizer --json
 
 # 6. 브라우저 실시간 시연 콘솔
 python -m http.server 5500 --bind 127.0.0.1
@@ -145,6 +149,7 @@ const zipRes = await AgentValidator.inspectZipPackage(await file.arrayBuffer());
 - `BACKEND_SCHEMA_LIMITS` 및 `BROWSER_PACKAGE_LIMITS`가 `AgentSchemaValidationService.java`, `BrowserPackageValidationService.java`와 1:1 일치하며 `check-all.js`로 자동 검증됩니다.
 
 ### 4번 파트 (로컬 Connector · `connector/`)
+- `AgentValidator.toConnectorAgentJson()`은 2번 백엔드 `AgentPackageResponse` 12필드(백엔드 11필드 + `author`)를 생성해 커넥터 `validate_agent_json()` 필수 10필드를 모두 충족합니다.
 - `check-all.js`로 `connector/security.py`(차단 모듈 14종 · 호출 21종) 및 `connector/agent_manager.py`(예약 ID 2종)와의 규칙 동기화를 검증합니다.
 - `inspectZipPackage()`의 원본 바이트 SHA-256 검증 및 심볼릭 링크 차단 규칙은 `connector/integrity.py`와 동일하게 맞춰져 있습니다.
 
