@@ -3,12 +3,13 @@
 /**
  * [AgentMarketPlatform] 에이전트 검증 및 연동 브릿지 CLI 도구
  * 사용법:
- *   node agent-validator/cli.js <에이전트 폴더 또는 manifest 경로> [옵션]
+ *   node agent-validator/cli.js <에이전트 폴더, manifest 경로, 또는 .zip 패키지> [옵션]
  *
  * 옵션:
  *   --package          표준 다운로드 패키지(agent.json v2.2.0) JSON 출력
  *   --backend-dto      2번 파트 Spring Boot(AgentCreateRequest) 호환 JSON 출력
  *   --write-integrity  4번 파트 커넥터(connector/integrity.py) 호환 integrity.json 생성
+ *   --browser-package  Browser Package 1.0 ZIP 엄격 규격 강제 검증
  *   --diff             두 버전 경로(<구버전> <신버전>)의 권한 상승·위험도 변화 비교
  *   --revalidate       발급된 v2.2.0 패키지 JSON의 무결성 + 최신 보안 규칙 지속 재검증
  *   --trust-card       마켓 상세/PR 리뷰용 보안 성적표(Trust Card) 마크다운 또는 JSON 출력
@@ -129,6 +130,77 @@ if (flags.has("--revalidate")) {
         console.log("========================================================\n");
     }
     process.exit(reval.valid ? 0 : 1);
+}
+
+const resolvedTarget = path.resolve(targetPath);
+const isZipTarget = fs.existsSync(resolvedTarget)
+    && fs.statSync(resolvedTarget).isFile()
+    && resolvedTarget.toLowerCase().endsWith(".zip");
+
+if (isZipTarget) {
+    const zipBytes = fs.readFileSync(resolvedTarget);
+    const zipResult = await AgentValidator.inspectZipPackage(zipBytes, {
+        browserSupport: flags.has("--browser-package")
+    });
+
+    if (!zipResult.success) {
+        if (flags.has("--json")) {
+            console.log(JSON.stringify(zipResult, null, 2));
+        } else {
+            console.error("\n========================================================");
+            console.error(`📦 [ZIP 패키지 검증] 대상: ${resolvedTarget}`);
+            console.error("========================================================\n");
+            console.error(`❌ [검증 실패 - 반려] 단계: ${zipResult.stage} (${zipResult.errorCode || "ERR_UNKNOWN"})`);
+            console.error(`- 사유: ${zipResult.summary}`);
+            console.error("\n========================================================\n");
+        }
+        process.exit(1);
+    }
+
+    if (zipResult.packageType === "STANDARD_AGENT") {
+        if (flags.has("--package")) {
+            console.log(JSON.stringify(AgentValidator.buildDownloadPackage(zipResult.manifest, zipResult.code), null, 2));
+            process.exit(0);
+        }
+        if (flags.has("--trust-card")) {
+            const card = AgentValidator.buildTrustCard(zipResult.manifest, zipResult.code);
+            console.log(flags.has("--json") ? JSON.stringify(card, null, 2) : card.markdownSummary);
+            process.exit(0);
+        }
+        if (flags.has("--a2a-card")) {
+            console.log(JSON.stringify(AgentValidator.toA2AAgentCard(zipResult.manifest, zipResult.code), null, 2));
+            process.exit(0);
+        }
+        if (flags.has("--backend-dto")) {
+            console.log(JSON.stringify(AgentValidator.toBackendPayload(zipResult.manifest, zipResult.code), null, 2));
+            process.exit(0);
+        }
+    }
+
+    if (flags.has("--json")) {
+        const { code: _omittedCode, ...report } = zipResult;
+        console.log(JSON.stringify(report, null, 2));
+        process.exit(0);
+    }
+
+    console.log("\n========================================================");
+    console.log(`📦 [ZIP 패키지 검증 성공] 대상: ${resolvedTarget}`);
+    console.log("========================================================\n");
+    console.log(`- 패키지 유형: ${zipResult.packageType}`);
+    console.log(`- 포함 파일 수: ${zipResult.files.length}개 (${zipResult.archiveStats.archiveSize}B -> ${zipResult.archiveStats.totalUncompressedSize}B)`);
+    if (zipResult.packageType === "BROWSER_PACKAGE_1_0") {
+        console.log(`- Agent ID: ${zipResult.manifest.agentId} (v${zipResult.manifest.version})`);
+        console.log(`- 워크플로우 단계: ${zipResult.browserPackage.stepCount}단계 (sequential-json)`);
+    } else {
+        console.log(`- Agent ID: ${zipResult.structure.normalizedManifest.id} (${zipResult.structure.type})`);
+        console.log(`- 위험도 등급: ${zipResult.structure.normalizedManifest.riskLevel}`);
+        console.log(`- 스캔된 소스 파일: ${(zipResult.scannedSourceFiles || []).join(", ") || "없음"}`);
+        if (zipResult.integrityCheck?.present) {
+            console.log("- integrity.json 무결성: ✅ 일치");
+        }
+    }
+    console.log("\n========================================================\n");
+    process.exit(0);
 }
 
 const { agentDir, manifestPath, rawManifestText, manifest, codePath, code } = loadAgentTarget(targetPath);

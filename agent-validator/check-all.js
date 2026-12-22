@@ -9,10 +9,13 @@ import path from "path";
 import { fileURLToPath } from "url";
 import {
     AgentValidator,
+    BACKEND_SCHEMA_LIMITS,
+    BROWSER_PACKAGE_LIMITS,
     BLOCKED_CALLS,
     BLOCKED_MACRO_MODULES,
     BLOCKED_SECURITY_MODULES,
-    RESERVED_AGENT_IDS
+    RESERVED_AGENT_IDS,
+    createZipBuffer
 } from "./validator.js";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -33,7 +36,7 @@ function check(cond, msg) {
     }
 }
 
-console.log("\n🔎 [1/2] agents/ 전체 에이전트 표준·무결성·백엔드 DTO 호환성 검사\n");
+console.log("\n🔎 [1/3] agents/ 전체 에이전트 표준·무결성·백엔드 DTO 호환성 검사\n");
 
 const agentDirs = fs.readdirSync(agentsDir, { withFileTypes: true })
     .filter(d => d.isDirectory())
@@ -100,7 +103,7 @@ for (const dirName of agentDirs) {
     }
 }
 
-console.log("\n🔎 [2/2] 3번(validator.js) ↔ 4번(connector/security.py) 보안 차단 모듈 동기화 검사\n");
+console.log("\n🔎 [2/3] 3번(validator.js) ↔ 4번(connector/security.py) 보안 차단 모듈 동기화 검사\n");
 
 if (!fs.existsSync(securityPyPath)) {
     check(false, "connector/security.py 파일을 찾을 수 없습니다.");
@@ -138,6 +141,60 @@ if (!fs.existsSync(securityPyPath)) {
                 : `커넥터 예약 ID 불일치: ${missingReserved.join(", ")}`
         );
     }
+}
+
+console.log("\n🔎 [3/3] 3번(validator.js) ↔ 2번(Spring Boot 백엔드) 스키마 · Browser Package 1.0 규격 동기화 및 ZIP 검사\n");
+
+const backendSchemaPath = path.join(repoRoot, "src", "main", "java", "com", "agentmarket", "backend", "service", "AgentSchemaValidationService.java");
+const backendBrowserPkgPath = path.join(repoRoot, "src", "main", "java", "com", "agentmarket", "backend", "service", "BrowserPackageValidationService.java");
+
+if (fs.existsSync(backendSchemaPath)) {
+    const schemaJava = fs.readFileSync(backendSchemaPath, "utf-8");
+    const depthOk = schemaJava.includes(`MAX_DEPTH = ${BACKEND_SCHEMA_LIMITS.MAX_DEPTH};`);
+    const nodesOk = schemaJava.includes(`MAX_NODES = ${BACKEND_SCHEMA_LIMITS.MAX_NODES};`);
+    const bytesOk = schemaJava.includes("MAX_BYTES = 64 * 1024;") && BACKEND_SCHEMA_LIMITS.MAX_BYTES === 64 * 1024;
+    const typesOk = BACKEND_SCHEMA_LIMITS.ALLOWED_TYPES.every(t => schemaJava.includes(`"${t}"`));
+    const keywordsOk = BACKEND_SCHEMA_LIMITS.ALLOWED_KEYWORDS.every(k => schemaJava.includes(`"${k}"`));
+    check(
+        depthOk && nodesOk && bytesOk && typesOk && keywordsOk,
+        `백엔드 AgentSchemaValidationService 상수(DEPTH=${BACKEND_SCHEMA_LIMITS.MAX_DEPTH}, NODES=${BACKEND_SCHEMA_LIMITS.MAX_NODES}, BYTES=64KB, 타입 6종·키워드 4종) 100% 일치`
+    );
+} else {
+    check(false, "AgentSchemaValidationService.java 파일을 찾을 수 없습니다.");
+}
+
+if (fs.existsSync(backendBrowserPkgPath)) {
+    const bpJava = fs.readFileSync(backendBrowserPkgPath, "utf-8");
+    const limitsOk = bpJava.includes("MAX_JSON_BYTES = 128 * 1024;")
+        && bpJava.includes(`MAX_ENTRIES = ${BROWSER_PACKAGE_LIMITS.MAX_ENTRIES};`)
+        && bpJava.includes(`MAX_EXPANSION_RATIO = ${BROWSER_PACKAGE_LIMITS.MAX_EXPANSION_RATIO};`);
+    const fieldsOk = BROWSER_PACKAGE_LIMITS.MANIFEST_FIELDS.every(f => bpJava.includes(`"${f}"`))
+        && BROWSER_PACKAGE_LIMITS.LLM_FIELDS.every(f => bpJava.includes(`"${f}"`))
+        && BROWSER_PACKAGE_LIMITS.TOOL_FIELDS.every(f => bpJava.includes(`"${f}"`));
+    check(
+        limitsOk && fieldsOk,
+        `백엔드 BrowserPackageValidationService 규격(128KB, 2파일, 비율 ${BROWSER_PACKAGE_LIMITS.MAX_EXPANSION_RATIO}배, Manifest 10필드·LLM/Tool 4필드) 100% 일치`
+    );
+} else {
+    check(false, "BrowserPackageValidationService.java 파일을 찾을 수 없습니다.");
+}
+
+// agents/paper_summarizer 실제 파일들을 DEFLATE .zip으로 패킹해 inspectZipPackage 라운드트립 검증
+const sampleDir = path.join(agentsDir, "paper_summarizer");
+if (fs.existsSync(sampleDir)) {
+    const zipFiles = {};
+    for (const fname of fs.readdirSync(sampleDir)) {
+        const fpath = path.join(sampleDir, fname);
+        if (fs.statSync(fpath).isFile()) {
+            zipFiles[fname] = fs.readFileSync(fpath, "utf-8");
+        }
+    }
+    const zipBuf = await createZipBuffer(zipFiles, { compress: true });
+    const zipRes = await AgentValidator.inspectZipPackage(zipBuf);
+    check(
+        zipRes.success && zipRes.packageType === "STANDARD_AGENT",
+        `실제 에이전트(agents/paper_summarizer) DEFLATE .zip 패키징 및 inspectZipPackage() 통과 (${zipBuf.byteLength}B)`
+    );
 }
 
 console.log(`\n📊 [크로스 파트 통합 검증 결과] ${passed} / ${passed + failed} 통과\n`);

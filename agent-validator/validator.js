@@ -16,6 +16,9 @@
  *    - 다운로드 패키지 빌더 (buildDownloadPackage): LLM/MCP 즉시 연동 규격
  */
 
+import { parseZipBuffer, createZipBuffer, ZIP_DEFAULTS } from "./zip.js";
+export { parseZipBuffer, createZipBuffer, ZIP_DEFAULTS };
+
 // 순수 JS SHA-256 해시 유틸 (Node.js 및 웹 브라우저 ES Module 공용 - NFR-MOD-01 준수)
 const SHA256_K = [
     0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4, 0xab1c5ed5,
@@ -29,7 +32,9 @@ const SHA256_K = [
 ];
 
 function sha256Hex(message) {
-    const bytes = new TextEncoder().encode(message || "");
+    const bytes = message instanceof Uint8Array
+        ? message
+        : new TextEncoder().encode(message || "");
     const bitLen = bytes.length * 8;
     const paddedLen = Math.ceil((bytes.length + 9) / 64) * 64;
     const padded = new Uint8Array(paddedLen);
@@ -323,6 +328,32 @@ export const SECRET_LOGGING_WARNING_PATTERNS = [
 
 export const VALID_JSON_SCHEMA_TYPES = ["object", "string", "number", "integer", "boolean", "array", "null"];
 
+// 2번 파트 백엔드 AgentSchemaValidationService.java 정합성 규격 상수
+export const BACKEND_SCHEMA_LIMITS = {
+    MAX_DEPTH: 32,
+    MAX_NODES: 1024,
+    MAX_BYTES: 64 * 1024,
+    ALLOWED_TYPES: ["string", "number", "integer", "boolean", "array", "object"],
+    ALLOWED_KEYWORDS: ["type", "properties", "required", "items"]
+};
+
+// 2번 파트 백엔드 BrowserPackageValidationService.java (Browser Package 1.0) 정합성 규격 상수
+export const BROWSER_PACKAGE_LIMITS = {
+    MAX_JSON_BYTES: 128 * 1024,
+    MAX_ENTRIES: 2,
+    MAX_EXPANSION_RATIO: 200,
+    ALLOWED_FILES: ["manifest.json", "workflow.json"],
+    MANIFEST_FIELDS: [
+        "manifestVersion", "agentId", "agentName", "version",
+        "runtime", "entrypoint", "requiredModel", "requiredTools",
+        "inputSchema", "outputSchema"
+    ],
+    LLM_FIELDS: ["id", "type", "prompt", "variables"],
+    TOOL_FIELDS: ["id", "type", "tool", "arguments"],
+    MAX_WORKFLOW_STEPS: 128,
+    MAX_VALUE_DEPTH: 32
+};
+
 // 2. [피클 기사 사안 반영] 비인가 매크로/웹 스크래핑 라이브러리 차단
 export const BLOCKED_MACRO_MODULES = [
     "selenium",
@@ -404,6 +435,11 @@ export class AgentValidator {
             errors.push(`${label}는 올바른 JSON Schema 객체여야 합니다.`);
             return errors;
         }
+        const byteLen = new TextEncoder().encode(JSON.stringify(schema)).length;
+        if (byteLen > BACKEND_SCHEMA_LIMITS.MAX_BYTES) {
+            errors.push(`[스키마 규격 위반] ${label} 크기가 백엔드 상한(${BACKEND_SCHEMA_LIMITS.MAX_BYTES} bytes)을 초과했습니다.`);
+            return errors;
+        }
         if (schema.type !== undefined) {
             if (typeof schema.type !== "string" || !VALID_JSON_SCHEMA_TYPES.includes(schema.type)) {
                 errors.push(`[스키마 규격 위반] ${label}.type('${schema.type}')은 유효한 JSON Schema 타입(${VALID_JSON_SCHEMA_TYPES.join(", ")})이어야 합니다.`);
@@ -417,15 +453,357 @@ export class AgentValidator {
         if (schema.required !== undefined) {
             if (!Array.isArray(schema.required) || schema.required.some(k => typeof k !== "string" || !k.trim())) {
                 errors.push(`[스키마 규격 위반] ${label}.required는 비어 있지 않은 문자열 배열이어야 합니다.`);
-            } else if (schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)) {
+            } else {
+                const seenReq = new Set();
                 for (const reqKey of schema.required) {
-                    if (!(reqKey in schema.properties)) {
-                        errors.push(`[스키마 규격 위반] ${label}.required의 '${reqKey}' 필드가 properties에 정의되어 있지 않습니다.`);
+                    if (seenReq.has(reqKey)) {
+                        errors.push(`[스키마 규격 위반] ${label}.required에 중복된 필드('${reqKey}')가 있습니다.`);
+                    }
+                    seenReq.add(reqKey);
+                    if (schema.properties && typeof schema.properties === "object" && !Array.isArray(schema.properties)) {
+                        if (!(reqKey in schema.properties)) {
+                            errors.push(`[스키마 규격 위반] ${label}.required의 '${reqKey}' 필드가 properties에 정의되어 있지 않습니다.`);
+                        }
                     }
                 }
             }
         }
+        if (schema.type === "object" || schema.properties !== undefined) {
+            let nodes = 0;
+            const checkDepthAndNodes = (node, depth, path) => {
+                if (depth > BACKEND_SCHEMA_LIMITS.MAX_DEPTH) {
+                    errors.push(`[스키마 규격 위반] ${path}: 스키마 중첩 깊이는 ${BACKEND_SCHEMA_LIMITS.MAX_DEPTH}단계를 초과할 수 없습니다.`);
+                    return;
+                }
+                if (++nodes > BACKEND_SCHEMA_LIMITS.MAX_NODES) {
+                    if (nodes === BACKEND_SCHEMA_LIMITS.MAX_NODES + 1) {
+                        errors.push(`[스키마 규격 위반] ${path}: 스키마 노드 수는 ${BACKEND_SCHEMA_LIMITS.MAX_NODES}개를 초과할 수 없습니다.`);
+                    }
+                    return;
+                }
+                if (!node || typeof node !== "object" || Array.isArray(node)) return;
+                if (node.type === "array" && node.items !== undefined) {
+                    if (!node.items || typeof node.items !== "object" || Array.isArray(node.items)) {
+                        errors.push(`[스키마 규격 위반] ${path}.items는 JSON 객체여야 합니다.`);
+                    } else {
+                        checkDepthAndNodes(node.items, depth + 1, `${path}.items`);
+                    }
+                }
+                if (node.properties && typeof node.properties === "object" && !Array.isArray(node.properties)) {
+                    for (const [k, v] of Object.entries(node.properties)) {
+                        checkDepthAndNodes(v, depth + 1, `${path}.properties.${k}`);
+                    }
+                }
+            };
+            checkDepthAndNodes(schema, 1, label);
+        }
         return errors;
+    }
+
+    /**
+     * [2번 파트 백엔드 엄격 JSON Schema 검증]
+     * AgentSchemaValidationService.java 규격(MAX_DEPTH=32, MAX_NODES=1024, MAX_BYTES=64KB,
+     * 허용 키워드 type/properties/required/items, 허용 타입 6종)과 1:1 동일 검증
+     */
+    static validateBackendSchema(schema, label = "schema") {
+        const errors = [];
+        if (schema === null || schema === undefined || typeof schema !== "object" || Array.isArray(schema)) {
+            errors.push(`${label}: 스키마는 JSON 객체여야 합니다.`);
+            return { valid: false, errors };
+        }
+        const byteLen = new TextEncoder().encode(JSON.stringify(schema)).length;
+        if (byteLen > BACKEND_SCHEMA_LIMITS.MAX_BYTES) {
+            errors.push(`${label}: 스키마 크기는 64KB(${BACKEND_SCHEMA_LIMITS.MAX_BYTES} bytes)를 초과할 수 없습니다.`);
+            return { valid: false, errors };
+        }
+
+        const nodes = { count: 0 };
+        const allowedKeywords = new Set(BACKEND_SCHEMA_LIMITS.ALLOWED_KEYWORDS);
+        const allowedTypes = new Set(BACKEND_SCHEMA_LIMITS.ALLOWED_TYPES);
+
+        const walk = (raw, path, depth, isRoot) => {
+            if (depth > BACKEND_SCHEMA_LIMITS.MAX_DEPTH) {
+                errors.push(`${path}: 스키마 중첩 깊이는 ${BACKEND_SCHEMA_LIMITS.MAX_DEPTH}단계를 초과할 수 없습니다.`);
+                return;
+            }
+            if (++nodes.count > BACKEND_SCHEMA_LIMITS.MAX_NODES) {
+                if (nodes.count === BACKEND_SCHEMA_LIMITS.MAX_NODES + 1) {
+                    errors.push(`${path}: 스키마 노드 수는 ${BACKEND_SCHEMA_LIMITS.MAX_NODES}개를 초과할 수 없습니다.`);
+                }
+                return;
+            }
+            if (!raw || typeof raw !== "object" || Array.isArray(raw)) {
+                errors.push(`${path}: 스키마는 JSON 객체여야 합니다.`);
+                return;
+            }
+            for (const key of Object.keys(raw)) {
+                if (!allowedKeywords.has(key)) {
+                    const loc = key.length <= 80 ? `${path}.${key}` : path;
+                    errors.push(`${loc}: 지원하지 않는 키워드가 있습니다.`);
+                }
+            }
+            const typeVal = raw.type;
+            if (typeof typeVal !== "string" || !allowedTypes.has(typeVal)) {
+                errors.push(`${path}.type: 지원하는 단일 자료형(${BACKEND_SCHEMA_LIMITS.ALLOWED_TYPES.join(", ")})이 필요합니다.`);
+                return;
+            }
+            if (isRoot && typeVal !== "object") {
+                errors.push(`${path}.type: 최상위 자료형은 object여야 합니다.`);
+            }
+            if ("properties" in raw && typeVal !== "object") {
+                errors.push(`${path}.properties: properties는 object 타입에서만 사용할 수 있습니다.`);
+            }
+            if ("required" in raw && typeVal !== "object") {
+                errors.push(`${path}.required: required는 object 타입에서만 사용할 수 있습니다.`);
+            }
+            if ("items" in raw && typeVal !== "array") {
+                errors.push(`${path}.items: items는 array 타입에서만 사용할 수 있습니다.`);
+            }
+
+            let properties = {};
+            if ("properties" in raw) {
+                if (!raw.properties || typeof raw.properties !== "object" || Array.isArray(raw.properties)) {
+                    errors.push(`${path}.properties: properties는 JSON 객체여야 합니다.`);
+                } else {
+                    const propEntries = Object.entries(raw.properties);
+                    if (propEntries.length > BACKEND_SCHEMA_LIMITS.MAX_NODES) {
+                        errors.push(`${path}.properties: 필드 수가 너무 많습니다.`);
+                    } else {
+                        properties = raw.properties;
+                        for (const [field, fieldSchema] of propEntries) {
+                            if (!field || !field.trim()) {
+                                errors.push(`${path}.properties: 필드 이름은 비어 있지 않은 문자열이어야 합니다.`);
+                            } else {
+                                walk(fieldSchema, `${path}.properties.${field}`, depth + 1, false);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if ("required" in raw) {
+                if (!Array.isArray(raw.required)) {
+                    errors.push(`${path}.required: required는 필드 이름 배열이어야 합니다.`);
+                } else if (raw.required.length > BACKEND_SCHEMA_LIMITS.MAX_NODES) {
+                    errors.push(`${path}.required: 필드 수가 너무 많습니다.`);
+                } else {
+                    const seen = new Set();
+                    for (const item of raw.required) {
+                        if (typeof item !== "string" || !item.trim()) {
+                            errors.push(`${path}.required: required의 원소는 비어 있지 않은 문자열이어야 합니다.`);
+                        } else if (seen.has(item)) {
+                            errors.push(`${path}.required: 중복된 필드 이름('${item}')이 있습니다.`);
+                        } else {
+                            seen.add(item);
+                            if (!(item in properties)) {
+                                errors.push(`${path}.required: required에 지정한 필드('${item}')를 properties에서 찾을 수 없습니다.`);
+                            }
+                        }
+                    }
+                }
+            }
+
+            if (typeVal === "array") {
+                if (!("items" in raw)) {
+                    errors.push(`${path}.items: array 타입에는 items가 필요합니다.`);
+                } else {
+                    walk(raw.items, `${path}.items`, depth + 1, false);
+                }
+            }
+        };
+
+        walk(schema, label, 1, true);
+        return { valid: errors.length === 0, errors };
+    }
+
+    /**
+     * [2번 파트 백엔드 Browser Package 1.0 규격 검증]
+     * BrowserPackageValidationService.java의 manifest.json + workflow.json 규격 검증 + LLM 프롬프트 보안 검사
+     */
+    static validateBrowserPackage(manifestDoc, workflowDoc, agentMeta = null) {
+        const errors = [];
+        const warnings = [];
+        const hasExactKeys = (obj, expectedList) => {
+            if (!obj || typeof obj !== "object" || Array.isArray(obj)) return false;
+            const keys = Object.keys(obj);
+            if (keys.length !== expectedList.length) return false;
+            const expected = new Set(expectedList);
+            return keys.every(k => expected.has(k));
+        };
+
+        if (!hasExactKeys(manifestDoc, BROWSER_PACKAGE_LIMITS.MANIFEST_FIELDS)
+            || manifestDoc.manifestVersion !== "1.0"
+            || typeof manifestDoc.agentId !== "string" || !manifestDoc.agentId.trim()
+            || typeof manifestDoc.agentName !== "string" || !manifestDoc.agentName.trim()
+            || typeof manifestDoc.version !== "string" || !manifestDoc.version.trim()
+            || manifestDoc.runtime !== "sequential-json"
+            || manifestDoc.entrypoint !== "workflow.json"
+            || manifestDoc.requiredModel !== "user-selected") {
+            errors.push("manifest.json의 Browser Package 1.0 규격(필드, runtime=sequential-json, entrypoint=workflow.json, requiredModel=user-selected)이 올바르지 않습니다.");
+        }
+
+        if (manifestDoc && typeof manifestDoc === "object") {
+            if (typeof manifestDoc.agentId === "string" && manifestDoc.agentId.trim()) {
+                const normalizedBpId = this.normalizePolicyToken(manifestDoc.agentId);
+                if (RESERVED_AGENT_IDS.some(rid => this.normalizePolicyToken(rid) === normalizedBpId)) {
+                    errors.push(`[예약 ID 차단] manifest.json의 agentId('${manifestDoc.agentId}')는 시스템 예약 ID(${RESERVED_AGENT_IDS.join(", ")})와 충돌하여 사용할 수 없습니다.`);
+                } else if (!/^[a-z0-9_]{1,64}$/.test(manifestDoc.agentId)) {
+                    errors.push(`manifest.json의 agentId('${manifestDoc.agentId}')는 영문 소문자·숫자·밑줄 1~64자 형식이어야 합니다.`);
+                }
+            }
+            if (!Array.isArray(manifestDoc.requiredTools) || manifestDoc.requiredTools.some(t => typeof t !== "string")) {
+                errors.push("manifest.json의 requiredTools는 문자열 배열이어야 합니다.");
+            }
+            const inRes = this.validateBackendSchema(manifestDoc.inputSchema, "manifest.inputSchema");
+            const outRes = this.validateBackendSchema(manifestDoc.outputSchema, "manifest.outputSchema");
+            errors.push(...inRes.errors, ...outRes.errors);
+
+            if (agentMeta && typeof agentMeta === "object") {
+                if (agentMeta.id && manifestDoc.agentId !== agentMeta.id) {
+                    errors.push("manifest.json의 agentId가 등록 Agent ID와 일치하지 않습니다.");
+                }
+                if (agentMeta.agentName && manifestDoc.agentName !== agentMeta.agentName) {
+                    errors.push("manifest.json의 agentName이 등록 Agent 이름과 일치하지 않습니다.");
+                }
+                if (agentMeta.version && manifestDoc.version !== agentMeta.version) {
+                    errors.push("manifest.json의 version이 등록 Agent 버전과 일치하지 않습니다.");
+                }
+                if (Array.isArray(agentMeta.requiredTools)
+                    && JSON.stringify(manifestDoc.requiredTools) !== JSON.stringify(agentMeta.requiredTools)) {
+                    errors.push("manifest.json의 requiredTools가 등록 Agent 정보와 일치하지 않습니다.");
+                }
+            }
+        }
+
+        const requiredTools = Array.isArray(manifestDoc?.requiredTools) ? manifestDoc.requiredTools : [];
+        const inputSchema = (manifestDoc?.inputSchema && typeof manifestDoc.inputSchema === "object")
+            ? manifestDoc.inputSchema
+            : {};
+
+        if (!hasExactKeys(workflowDoc, ["workflowVersion", "steps", "output"])
+            || workflowDoc.workflowVersion !== "1.0"
+            || !Array.isArray(workflowDoc.steps)
+            || workflowDoc.steps.length === 0
+            || workflowDoc.steps.length > BROWSER_PACKAGE_LIMITS.MAX_WORKFLOW_STEPS) {
+            errors.push("workflow.json의 workflowVersion('1.0') 또는 steps(1~128개)가 올바르지 않습니다.");
+        } else {
+            const completed = new Set();
+            const stepIdRe = /^[A-Za-z][A-Za-z0-9_-]{0,63}$/;
+            const stepRefRe = /^steps\.([A-Za-z][A-Za-z0-9_-]{0,63})\.output$/;
+            const inputFieldRe = /^[A-Za-z_][A-Za-z0-9_]*$/;
+
+            const validateRef = (reference, currentId) => {
+                if (reference.startsWith("input.")) {
+                    const field = reference.slice(6);
+                    const props = inputSchema.properties;
+                    if (!inputFieldRe.test(field) || !props || typeof props !== "object" || !(field in props)) {
+                        errors.push(`Workflow 입력 참조 대상('${reference}')이 inputSchema.properties에 없습니다.`);
+                    }
+                    return;
+                }
+                const m = reference.match(stepRefRe);
+                if (!m) {
+                    errors.push(`Workflow ref 문법이 올바르지 않습니다: '${reference}'`);
+                    return;
+                }
+                const refId = m[1];
+                if (refId === currentId || !completed.has(refId)) {
+                    errors.push(`Workflow 단계('${currentId}')는 이전 완료 단계의 결과만 참조할 수 있습니다: '${reference}'`);
+                }
+            };
+
+            const validateValue = (val, currentId, depth) => {
+                if (depth > BROWSER_PACKAGE_LIMITS.MAX_VALUE_DEPTH) {
+                    errors.push(`Workflow 입력 중첩이 최대 깊이(${BROWSER_PACKAGE_LIMITS.MAX_VALUE_DEPTH})를 초과했습니다.`);
+                    return;
+                }
+                if (Array.isArray(val)) {
+                    for (const item of val) validateValue(item, currentId, depth + 1);
+                } else if (val && typeof val === "object") {
+                    if ("ref" in val) {
+                        if (Object.keys(val).length !== 1 || typeof val.ref !== "string") {
+                            errors.push("Workflow ref 객체는 단일 문자열 ref 필드만 가질 수 있습니다.");
+                        } else {
+                            validateRef(val.ref, currentId);
+                        }
+                    } else {
+                        for (const v of Object.values(val)) {
+                            validateValue(v, currentId, depth + 1);
+                        }
+                    }
+                }
+            };
+
+            const validateMap = (mapObj, currentId) => {
+                for (const [k, v] of Object.entries(mapObj)) {
+                    if (!k || !k.trim()) {
+                        errors.push(`Workflow 단계('${currentId}')의 입력 키가 비어 있습니다.`);
+                    } else {
+                        validateValue(v, currentId, 0);
+                    }
+                }
+            };
+
+            for (const step of workflowDoc.steps) {
+                if (!step || typeof step !== "object" || Array.isArray(step)
+                    || typeof step.id !== "string" || !stepIdRe.test(step.id)
+                    || completed.has(step.id)) {
+                    errors.push(`Workflow 단계 ID가 올바르지 않거나 중복되었습니다: '${step?.id ?? ""}'`);
+                    continue;
+                }
+                completed.add(step.id);
+
+                if (step.type === "llm") {
+                    if (!hasExactKeys(step, BROWSER_PACKAGE_LIMITS.LLM_FIELDS)
+                        || typeof step.prompt !== "string" || !step.prompt.trim()
+                        || !step.variables || typeof step.variables !== "object" || Array.isArray(step.variables)) {
+                        errors.push(`LLM 단계('${step.id}')의 prompt 또는 variables가 올바르지 않습니다.`);
+                    } else {
+                        validateMap(step.variables, step.id);
+                        const promptRes = this.validatePrompt(step.prompt);
+                        if (!promptRes.passed) {
+                            errors.push(...promptRes.findings.map(r => `[Workflow 단계 '${step.id}'] ${r}`));
+                        }
+                    }
+                } else if (step.type === "tool") {
+                    if (!hasExactKeys(step, BROWSER_PACKAGE_LIMITS.TOOL_FIELDS)
+                        || typeof step.tool !== "string" || !step.tool.trim()
+                        || !step.arguments || typeof step.arguments !== "object" || Array.isArray(step.arguments)
+                        || !requiredTools.includes(step.tool)) {
+                        errors.push(`Tool 단계('${step.id}')의 tool('${step.tool ?? ""}') 또는 arguments가 올바르지 않거나 requiredTools에 선언되지 않았습니다.`);
+                    } else {
+                        validateMap(step.arguments, step.id);
+                    }
+                } else {
+                    errors.push(`지원하지 않는 Workflow 단계 타입입니다: '${step.type ?? ""}'`);
+                }
+            }
+
+            if (!hasExactKeys(workflowDoc.output, ["ref"]) || typeof workflowDoc.output.ref !== "string") {
+                errors.push("Workflow 최종 output 참조({ ref })가 올바르지 않습니다.");
+            } else {
+                const m = workflowDoc.output.ref.match(stepRefRe);
+                if (!m || !completed.has(m[1])) {
+                    errors.push(`Workflow 최종 output 참조 대상 단계가 존재하지 않습니다: '${workflowDoc.output.ref}'`);
+                }
+            }
+        }
+
+        const errorCode = errors.length === 0
+            ? null
+            : (errors.some(e => /예약\s*ID|list_agents|refresh_agents/i.test(e))
+                ? "ERR_RESERVED_ID"
+                : (errors.some(e => /탈옥|프롬프트|인젝션|IMPORTANT|Tool Poisoning/i.test(e))
+                    ? "ERR_PROMPT_INJECTION"
+                    : "ERR_BROWSER_PACKAGE_INVALID"));
+
+        return {
+            valid: errors.length === 0,
+            errorCode,
+            errors,
+            warnings,
+            stepCount: Array.isArray(workflowDoc?.steps) ? workflowDoc.steps.length : 0
+        };
     }
 
     /**
@@ -987,6 +1365,17 @@ export class AgentValidator {
     static inferErrorCode(stage, messages = []) {
         const joined = Array.isArray(messages) ? messages.join(" ") : String(messages || "");
         if (stage === "KILL_SWITCH") return "ERR_KILL_SWITCH_BLOCKED";
+        if (stage === "ZIP") {
+            if (/Zip Slip|경로\s*이탈|안전하지 않은 ZIP/i.test(joined)) return "ERR_PATH_TRAVERSAL";
+            if (/Zip Bomb|압축 해제|상한|엔트리 수/i.test(joined)) return "ERR_ZIP_BOMB";
+            if (/바이트코드|__pycache__|\.pyc|\.pyo|SkillSpector SC8/i.test(joined)) return "ERR_COMPILED_BYTECODE_BLOCKED";
+            return "ERR_ZIP_INVALID";
+        }
+        if (stage === "INTEGRITY") return "ERR_INTEGRITY_MISMATCH";
+        if (stage === "BROWSER_PACKAGE") {
+            if (/탈옥|프롬프트|인젝션|IMPORTANT|Tool Poisoning/i.test(joined)) return "ERR_PROMPT_INJECTION";
+            return "ERR_BROWSER_PACKAGE_INVALID";
+        }
         if (stage === "STRUCTURE") {
             if (/예약\s*ID|list_agents|refresh_agents/i.test(joined)) return "ERR_RESERVED_ID";
             if (/라이선스|카피레프트|비상업|GPL|AGPL|SSPL|CC-BY-NC/i.test(joined)) return "ERR_FORBIDDEN_LICENSE";
@@ -2154,6 +2543,347 @@ export class AgentValidator {
                 allowedMcpServers: Array.isArray(norm.mcpServers) ? norm.mcpServers : [],
                 toolDefinitionHash
             }
+        };
+    }
+
+    /**
+     * [실제 업로드 ZIP 패키지 직접 검증 — Node / Browser 공용 Zero-Dependency]
+     * 1. Zip Slip(경로 이탈), Zip Bomb(압축 해제 비율 200배 / 크기 상한), 중복 엔트리, 컴파일 바이트코드(.pyc/__pycache__) 차단
+     * 2. Browser Package 1.0(manifest.json + workflow.json) 자동 판별 및 백엔드 1:1 규격 검증
+     * 3. 표준 에이전트 ZIP(agent.json/manifest.json + 소스 코드 + requirements.txt + integrity.json) 추출 후 3단계 정적 보안 검증
+     *
+     * @param {Uint8Array|ArrayBuffer} zipBytes
+     * @param {object} [options]
+     */
+    static async inspectZipPackage(zipBytes, options = {}) {
+        const parseOpts = options.browserSupport
+            ? {
+                maxEntries: BROWSER_PACKAGE_LIMITS.MAX_ENTRIES,
+                maxFileBytes: BROWSER_PACKAGE_LIMITS.MAX_JSON_BYTES,
+                maxTotalBytes: BROWSER_PACKAGE_LIMITS.MAX_JSON_BYTES * BROWSER_PACKAGE_LIMITS.MAX_ENTRIES,
+                maxExpansionRatio: BROWSER_PACKAGE_LIMITS.MAX_EXPANSION_RATIO
+            }
+            : {
+                maxEntries: options.maxEntries ?? ZIP_DEFAULTS.MAX_ENTRIES,
+                maxFileBytes: options.maxFileBytes ?? ZIP_DEFAULTS.MAX_FILE_BYTES,
+                maxTotalBytes: options.maxTotalBytes ?? ZIP_DEFAULTS.MAX_TOTAL_BYTES,
+                maxExpansionRatio: options.maxExpansionRatio ?? ZIP_DEFAULTS.MAX_EXPANSION_RATIO
+            };
+
+        const parsed = await parseZipBuffer(zipBytes, parseOpts);
+        if (!parsed.valid) {
+            return {
+                success: false,
+                stage: "ZIP",
+                errorCode: parsed.errorCode || "ERR_ZIP_INVALID",
+                packageType: "UNKNOWN",
+                files: [],
+                summary: parsed.errors.join(" / "),
+                errors: parsed.errors
+            };
+        }
+
+        const fileEntries = parsed.entries.filter(e => !e.isDirectory);
+        const fileNames = fileEntries.map(e => e.name);
+
+        // SkillSpector SC8: ZIP 내부 컴파일 바이트코드(.pyc/.pyo/__pycache__) 전면 차단
+        const bytecodeFiles = fileNames.filter(n =>
+            /(?:^|[\\/])__pycache__(?:[\\/]|$)|\.(?:pyc|pyo)$/i.test(n)
+        );
+        if (bytecodeFiles.length > 0) {
+            const msg = `[공급망 차단 - SkillSpector SC8] ZIP 패키지에 컴파일된 바이트코드(.pyc/.pyo) 또는 __pycache__가 포함되어 있습니다: ${bytecodeFiles.join(", ")}`;
+            return {
+                success: false,
+                stage: "ZIP",
+                errorCode: "ERR_COMPILED_BYTECODE_BLOCKED",
+                packageType: "UNKNOWN",
+                files: fileNames,
+                summary: msg,
+                errors: [msg]
+            };
+        }
+
+        const strictDecoder = new TextDecoder("utf-8", { fatal: true });
+        const decodeUtf8 = (entry) => {
+            try {
+                return strictDecoder.decode(entry.data).replace(/^\uFEFF/, "");
+            } catch {
+                throw new Error(`파일 '${entry.name}'은 올바른 UTF-8 텍스트 인코딩이 아닙니다.`);
+            }
+        };
+
+        // 1) Browser Package 1.0 판별 (options.browserSupport === true 또는 루트 manifest.json + workflow.json)
+        const hasRootManifest = fileEntries.some(e => e.name === "manifest.json");
+        const hasRootWorkflow = fileEntries.some(e => e.name === "workflow.json");
+        let isBrowserPkg = Boolean(options.browserSupport);
+        let parsedRootManifest = null;
+
+        if (hasRootManifest && hasRootWorkflow) {
+            try {
+                parsedRootManifest = JSON.parse(decodeUtf8(fileEntries.find(e => e.name === "manifest.json")));
+                if (parsedRootManifest && parsedRootManifest.runtime === "sequential-json") {
+                    isBrowserPkg = true;
+                }
+            } catch {
+                // 아래 분기에서 정확한 JSON 파싱 오류 보고
+            }
+        }
+
+        if (isBrowserPkg) {
+            const allowedSet = new Set(BROWSER_PACKAGE_LIMITS.ALLOWED_FILES);
+            const hasExtraOrDir = parsed.entries.some(e => e.isDirectory || !allowedSet.has(e.name))
+                || fileEntries.length !== BROWSER_PACKAGE_LIMITS.MAX_ENTRIES;
+            if (hasExtraOrDir) {
+                const msg = "Browser ZIP에는 루트의 manifest.json과 workflow.json만 한 번씩 들어갈 수 있습니다.";
+                return {
+                    success: false,
+                    stage: "BROWSER_PACKAGE",
+                    errorCode: "ERR_BROWSER_PACKAGE_INVALID",
+                    packageType: "BROWSER_PACKAGE_1_0",
+                    files: fileNames,
+                    summary: msg,
+                    errors: [msg]
+                };
+            }
+
+            const oversized = fileEntries.find(e => e.uncompressedSize > BROWSER_PACKAGE_LIMITS.MAX_JSON_BYTES);
+            if (oversized) {
+                const msg = `Browser ZIP의 JSON 파일('${oversized.name}')이 128KB 제한을 초과했습니다.`;
+                return {
+                    success: false,
+                    stage: "BROWSER_PACKAGE",
+                    errorCode: "ERR_ZIP_BOMB",
+                    packageType: "BROWSER_PACKAGE_1_0",
+                    files: fileNames,
+                    summary: msg,
+                    errors: [msg]
+                };
+            }
+
+            let manifestDoc, workflowDoc;
+            try {
+                manifestDoc = parsedRootManifest || JSON.parse(decodeUtf8(fileEntries.find(e => e.name === "manifest.json")));
+                workflowDoc = JSON.parse(decodeUtf8(fileEntries.find(e => e.name === "workflow.json")));
+            } catch (e) {
+                const msg = `Browser ZIP JSON 파싱 실패: ${e.message}`;
+                return {
+                    success: false,
+                    stage: "BROWSER_PACKAGE",
+                    errorCode: "ERR_BROWSER_PACKAGE_INVALID",
+                    packageType: "BROWSER_PACKAGE_1_0",
+                    files: fileNames,
+                    summary: msg,
+                    errors: [msg]
+                };
+            }
+
+            const bpRes = this.validateBrowserPackage(manifestDoc, workflowDoc, options.agentMeta || null);
+            if (!bpRes.valid) {
+                return {
+                    success: false,
+                    stage: "BROWSER_PACKAGE",
+                    errorCode: bpRes.errorCode || "ERR_BROWSER_PACKAGE_INVALID",
+                    packageType: "BROWSER_PACKAGE_1_0",
+                    files: fileNames,
+                    browserPackage: bpRes,
+                    summary: bpRes.errors.join(" / "),
+                    errors: bpRes.errors
+                };
+            }
+
+            return {
+                success: true,
+                stage: "PASSED",
+                errorCode: null,
+                packageType: "BROWSER_PACKAGE_1_0",
+                files: fileNames,
+                archiveStats: {
+                    archiveSize: parsed.archiveSize,
+                    totalUncompressedSize: parsed.totalUncompressedSize,
+                    entryCount: fileEntries.length
+                },
+                manifest: manifestDoc,
+                workflow: workflowDoc,
+                browserPackage: bpRes,
+                summary: `Browser Package 1.0 검증 통과 (${bpRes.stepCount}단계 워크플로우)`
+            };
+        }
+
+        // 2) 표준 에이전트 ZIP 패키지 (루트 또는 단일 최상위 폴더 지원)
+        const nonMacEntries = fileEntries.filter(e => !e.name.startsWith("__MACOSX/") && !e.name.endsWith("/.DS_Store") && e.name !== ".DS_Store");
+        let stripPrefix = "";
+        if (nonMacEntries.length > 0 && nonMacEntries.every(e => e.name.includes("/"))) {
+            const firstSeg = nonMacEntries[0].name.split("/")[0] + "/";
+            if (nonMacEntries.every(e => e.name.startsWith(firstSeg))) {
+                stripPrefix = firstSeg;
+            }
+        }
+
+        const relMap = new Map();
+        for (const entry of nonMacEntries) {
+            const relName = stripPrefix ? entry.name.slice(stripPrefix.length) : entry.name;
+            relMap.set(relName, entry);
+        }
+
+        const manifestEntry = relMap.get("manifest.json") || relMap.get("agent.json");
+        if (!manifestEntry) {
+            const msg = "ZIP 패키지 내부에서 manifest.json 또는 agent.json을 찾을 수 없습니다.";
+            return {
+                success: false,
+                stage: "ZIP",
+                errorCode: "ERR_ZIP_INVALID",
+                packageType: "STANDARD_AGENT",
+                files: fileNames,
+                summary: msg,
+                errors: [msg]
+            };
+        }
+
+        let manifest;
+        try {
+            manifest = JSON.parse(decodeUtf8(manifestEntry));
+        } catch (e) {
+            const msg = `ZIP 내부 ${manifestEntry.name} 파싱 실패: ${e.message}`;
+            return {
+                success: false,
+                stage: "ZIP",
+                errorCode: "ERR_SCHEMA_INVALID",
+                packageType: "STANDARD_AGENT",
+                files: fileNames,
+                summary: msg,
+                errors: [msg]
+            };
+        }
+
+        // requirements.txt 자동 주입 (manifest에 의존성 목록이 없는 경우)
+        const reqEntry = relMap.get("requirements.txt");
+        if (reqEntry && !manifest.dependencies && !manifest.requirements) {
+            try {
+                const reqLines = decodeUtf8(reqEntry)
+                    .split(/\r?\n/)
+                    .map(l => l.trim())
+                    .filter(l => l && !l.startsWith("#"));
+                if (reqLines.length > 0) {
+                    manifest = { ...manifest, requirements: reqLines };
+                }
+            } catch (e) {
+                return {
+                    success: false,
+                    stage: "ZIP",
+                    errorCode: "ERR_ZIP_INVALID",
+                    packageType: "STANDARD_AGENT",
+                    files: fileNames,
+                    summary: e.message,
+                    errors: [e.message]
+                };
+            }
+        }
+
+        // integrity.json이 포함된 경우 SHA-256 무결성 검증
+        let integrityCheck = { present: false, valid: true, errors: [] };
+        const integrityEntry = relMap.get("integrity.json");
+        if (integrityEntry) {
+            integrityCheck.present = true;
+            try {
+                const ig = JSON.parse(decodeUtf8(integrityEntry));
+                if (ig.algorithm !== "sha256" || !ig.files || typeof ig.files !== "object") {
+                    integrityCheck.valid = false;
+                    integrityCheck.errors.push("integrity.json 형식이 올바르지 않습니다 (algorithm=sha256, files 객체 필요).");
+                } else {
+                    for (const [fname, expectedHash] of Object.entries(ig.files)) {
+                        const target = relMap.get(fname);
+                        if (!target) {
+                            integrityCheck.valid = false;
+                            integrityCheck.errors.push(`integrity.json에 명시된 파일('${fname}')이 ZIP에 없습니다.`);
+                            continue;
+                        }
+                        const actualHash = sha256Hex(target.data);
+                        if (actualHash !== String(expectedHash).toLowerCase()) {
+                            integrityCheck.valid = false;
+                            integrityCheck.errors.push(`파일 '${fname}'의 SHA-256 해시가 변조되었습니다.`);
+                        }
+                    }
+                }
+            } catch (e) {
+                integrityCheck.valid = false;
+                integrityCheck.errors.push(`integrity.json 검증 실패: ${e.message}`);
+            }
+
+            if (!integrityCheck.valid) {
+                return {
+                    success: false,
+                    stage: "INTEGRITY",
+                    errorCode: "ERR_INTEGRITY_MISMATCH",
+                    packageType: "STANDARD_AGENT",
+                    files: fileNames,
+                    integrityCheck,
+                    summary: integrityCheck.errors.join(" / "),
+                    errors: integrityCheck.errors
+                };
+            }
+        }
+
+        // entrypoint 및 ZIP 내 모든 스크립트 파일(.py/.js/.mjs/.ts) 정적 스캔 결합 (은닉 헬퍼 스크립트 우회 방지)
+        const entrypoint = typeof manifest.entrypoint === "string" && manifest.entrypoint.trim()
+            ? manifest.entrypoint.trim().replace(/\\/g, "/")
+            : "agent.py";
+        const codeParts = [];
+        const scannedSourceFiles = [];
+
+        const entryCodeFile = relMap.get(entrypoint);
+        if (entryCodeFile) {
+            try {
+                codeParts.push(decodeUtf8(entryCodeFile));
+                scannedSourceFiles.push(entrypoint);
+            } catch (e) {
+                return {
+                    success: false,
+                    stage: "ZIP",
+                    errorCode: "ERR_ZIP_INVALID",
+                    packageType: "STANDARD_AGENT",
+                    files: fileNames,
+                    summary: e.message,
+                    errors: [e.message]
+                };
+            }
+        }
+
+        for (const [relName, entry] of relMap.entries()) {
+            if (relName === entrypoint) continue;
+            if (/\.(?:py|js|mjs|cjs|ts)$/i.test(relName)) {
+                try {
+                    codeParts.push(`\n# [ZIP additional source: ${relName}]\n` + decodeUtf8(entry));
+                    scannedSourceFiles.push(relName);
+                } catch (e) {
+                    return {
+                        success: false,
+                        stage: "ZIP",
+                        errorCode: "ERR_ZIP_INVALID",
+                        packageType: "STANDARD_AGENT",
+                        files: fileNames,
+                        summary: e.message,
+                        errors: [e.message]
+                    };
+                }
+            }
+        }
+
+        const combinedCode = codeParts.join("\n");
+        const inspection = this.inspect(manifest, combinedCode, options);
+
+        return {
+            ...inspection,
+            packageType: "STANDARD_AGENT",
+            files: fileNames,
+            scannedSourceFiles,
+            integrityCheck,
+            archiveStats: {
+                archiveSize: parsed.archiveSize,
+                totalUncompressedSize: parsed.totalUncompressedSize,
+                entryCount: fileEntries.length
+            },
+            manifest,
+            code: combinedCode
         };
     }
 }

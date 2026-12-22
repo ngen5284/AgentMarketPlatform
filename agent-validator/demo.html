@@ -336,7 +336,7 @@
       gap: 8px;
       margin-bottom: 4px;
     }
-    .scenario-name { font-weight: 700; font-size: 0.88rem; color: var(--ink); }
+    .scenario-name { font-weight: 700; font-size: 0.88rem; color: var(--ink); word-break: keep-all; line-height: 1.35; }
     .scenario-desc { font-size: 0.79rem; color: var(--muted); }
 
     .pill {
@@ -538,6 +538,67 @@
     .starter-chip:hover {
       border-color: var(--blue);
       color: var(--blue);
+    }
+    .starter-chip .svg-ico {
+      width: 13px;
+      height: 13px;
+      vertical-align: -2px;
+      margin-right: 4px;
+    }
+    .chip-divider {
+      width: 1px;
+      height: 18px;
+      background: var(--border);
+      align-self: center;
+      margin: 0 4px;
+    }
+    .file-drop-bar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      flex-wrap: wrap;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      border: 1px dashed var(--border);
+      border-radius: 10px;
+      background: var(--surface-alt, rgba(255, 255, 255, 0.02));
+      transition: border-color 0.16s ease, background 0.16s ease;
+    }
+    .file-drop-bar.drag-over {
+      border-color: var(--blue);
+      background: var(--blue-soft);
+    }
+    .file-drop-left {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
+    .file-pick-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 11px;
+      border-radius: 8px;
+      border: 1px solid var(--border);
+      background: var(--surface);
+      color: var(--ink);
+      font-size: 0.79rem;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 0.16s ease, color 0.16s ease;
+    }
+    .file-pick-btn:hover {
+      border-color: var(--blue);
+      color: var(--blue);
+    }
+    .file-pick-name {
+      font-size: 0.79rem;
+      color: var(--muted);
+      overflow: hidden;
+      text-overflow: ellipsis;
+      white-space: nowrap;
     }
     .hitl-gate {
       margin-top: 12px;
@@ -830,15 +891,19 @@
         <button class="starter-chip" type="button" data-preset="macro">매크로 차단 샘플</button>
         <button class="starter-chip" type="button" data-preset="secret">API 키 유출 샘플</button>
         <button class="starter-chip" type="button" data-preset="injection">프롬프트 인젝션 샘플</button>
+        <span class="chip-divider" aria-hidden="true"></span>
+        <button class="starter-chip" type="button" data-zip-demo="clean"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>정상 .zip 테스트</button>
+        <button class="starter-chip" type="button" data-zip-demo="browser"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M2 12h20"/><path d="M12 2a15.3 15.3 0 0 1 4 10 15.3 15.3 0 0 1-4 10 15.3 15.3 0 0 1-4-10 15.3 15.3 0 0 1 4-10z"/></svg>Browser Package .zip</button>
+        <button class="starter-chip" type="button" data-zip-demo="zipslip"><svg class="svg-ico" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>Zip Slip 차단 테스트</button>
       </div>
       <div class="form-grid">
         <div class="field">
-          <label for="uId">에이전트 ID (영문 소문자·숫자·밑줄)</label>
-          <input id="uId" value="custom_study_helper" />
+          <label for="uId">에이전트 ID</label>
+          <input id="uId" value="custom_study_helper" placeholder="영문 소문자·숫자·밑줄 (예: paper_summarizer)" />
         </div>
         <div class="field">
           <label for="uName">에이전트 이름</label>
-          <input id="uName" value="과제 일정 정리 도우미" />
+          <input id="uName" value="과제 일정 정리 도우미" placeholder="에이전트 표시 이름" />
         </div>
         <div class="field">
           <label for="uType">에이전트 유형</label>
@@ -848,30 +913,41 @@
           </select>
         </div>
         <div class="field">
-          <label for="uPerms">요구 권한 (쉼표 구분, 예: network:api 또는 * 입력해 차단 테스트)</label>
-          <input id="uPerms" value="network:api" />
+          <label for="uPerms">요구 권한</label>
+          <input id="uPerms" value="network:api" placeholder="쉼표 구분 (예: network:api · * 입력 시 차단)" />
         </div>
         <div class="field">
-          <label for="uDesc">에이전트 설명 (Tool Poisoning 검사 대상)</label>
-          <input id="uDesc" value="강의 일정과 과제 마감일을 정리하는 학생용 에이전트입니다." />
+          <label for="uDesc">에이전트 설명</label>
+          <input id="uDesc" value="강의 일정과 과제 마감일을 정리하는 학생용 에이전트입니다." placeholder="기능 설명 (Tool Poisoning 검사 대상)" />
         </div>
         <div class="field">
-          <label for="uPrompt" id="uPromptLabel">시스템 프롬프트 (TOOL 선택 시 선택 항목)</label>
-          <input id="uPrompt" value="" placeholder="AGENTIC 유형 선택 시 필수 입력 (TOOL 유형은 생략 가능)" />
+          <label for="uPrompt" id="uPromptLabel">시스템 프롬프트</label>
+          <input id="uPrompt" value="" placeholder="AGENTIC 유형 필수 (TOOL 유형은 생략 가능)" />
         </div>
         <div class="field" style="grid-column: 1 / -1;">
-          <label for="uReqs">의존성 목록 (<code>requirements.txt</code> · 쉼표 구분, 예: <code>requests==2.32.3, pydantic</code> — 버전 미고정 시 공급망 경고 확인)</label>
-          <input id="uReqs" value="requests==2.32.3" placeholder="예: requests==2.32.3, pydantic" />
+          <label for="uReqs">의존성 목록 (<code>requirements.txt</code>)</label>
+          <input id="uReqs" value="requests==2.32.3" placeholder="쉼표 구분 (예: requests==2.32.3, pydantic — 버전 미고정 시 경고)" />
         </div>
       </div>
       <div class="field" style="margin-top: 12px;">
-        <label for="uCode"><span id="uCodeLabel">Python 코드 (<code>agent.py</code> · TOOL 필수)</span> 또는 파일 불러오기: <input id="uFile" type="file" accept=".py,.json" style="width:auto;border:none;padding:0;" /></label>
+        <label for="uCode"><span id="uCodeLabel">Python 코드 (<code>agent.py</code> · TOOL 필수)</span></label>
+        <div class="file-drop-bar" id="uFileDrop">
+          <div class="file-drop-left">
+            <label class="file-pick-btn" for="uFile">
+              <svg class="svg-ico" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+              파일 불러오기 (.zip / .py / .json)
+            </label>
+            <input id="uFile" type="file" accept=".zip,.py,.json" style="display:none;" />
+            <span class="file-pick-name" id="uFileName">선택된 파일 없음 · 이곳에 .zip 파일을 끌어다 놓아도 즉시 검증됩니다</span>
+          </div>
+          <span class="pill gray">Zip Slip · Zip Bomb · SC8 자동 검사</span>
+        </div>
         <textarea id="uCode" class="mono" rows="7">def run(task: str) -> str:
     return f"처리 완료: {task}"</textarea>
       </div>
       <div style="margin-top: 14px; display: flex; gap: 10px; align-items: center;">
-        <button class="btn primary" id="customRunBtn">▶ 3단계 검증 실행</button>
-        <span style="font-size: 0.82rem; color: var(--subtle);">검사 결과는 바로 아래에 즉시 표시되며, <code>.py</code> / <code>.json</code> 파일 업로드도 지원합니다.</span>
+        <button class="btn primary" id="customRunBtn"><svg class="svg-ico" style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="6 3 20 12 6 21 6 3"/></svg>3단계 검증 실행</button>
+        <span style="font-size: 0.82rem; color: var(--subtle);">검사 결과는 바로 아래에 즉시 표시되며, 실제 업로드 <code>.zip</code> 패키지(표준 / Browser Package 1.0) 및 <code>.py</code> / <code>.json</code> 파일을 지원합니다.</span>
       </div>
       <div id="customVerdict" class="verdict ok hidden" style="margin-top: 16px;">
         <h3 id="customTitle"></h3>
@@ -886,12 +962,12 @@
           <strong style="font-size:0.95rem;">실시간 정량 검증 대시보드</strong>
           <span class="pill gray" id="liveBenchStatus">저장소 기준 실측값 표시 중</span>
         </div>
-        <button class="btn primary" id="liveBenchBtn" type="button">⚡ 브라우저에서 실시간 벤치마크 재실행</button>
+        <button class="btn primary" id="liveBenchBtn" type="button"><svg class="svg-ico" style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>브라우저에서 실시간 벤치마크 재실행</button>
       </div>
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong id="kpiTests">181 / 181</strong><span><code>test.js</code> 47개 시나리오 (<code>runtime.test.js</code> 12/12 별도)</span></div>
-        <div class="kpi"><small>악성·위반 탐지율 (정적)</small><strong id="kpiRecall">100.0%</strong><span id="kpiRecallSub">자체 벤치마크 46건 정적 분석 기준 (TP=30, FN=0 · 동적 우회 미보장)</span></div>
-        <div class="kpi"><small>정상 에이전트 오탐률</small><strong id="kpiFpr">0.0%</strong><span id="kpiFprSub">저장소 5종 포함 정상 16건 (FP=0)</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong id="kpiTests">199 / 199</strong><span><code>test.js</code> 50개 시나리오 (<code>runtime.test.js</code> 12/12 별도)</span></div>
+        <div class="kpi"><small>악성·위반 탐지율 (정적)</small><strong id="kpiRecall">100.0%</strong><span id="kpiRecallSub">자체 벤치마크 52건 정적 분석 기준 (TP=34, FN=0 · 동적 우회 미보장)</span></div>
+        <div class="kpi"><small>정상 에이전트 오탐률</small><strong id="kpiFpr">0.0%</strong><span id="kpiFprSub">저장소 5종 · ZIP 포함 정상 18건 (FP=0)</span></div>
         <div class="kpi"><small>평균 검증 응답 시간</small><strong id="kpiAvgMs">&lt; 2 ms</strong><span id="kpiAvgMsSub">SRS NFR-PER-01 목표 &lt; 1,000 ms 충족</span></div>
       </div>
 
@@ -925,7 +1001,7 @@
             <tr><td><strong>MCP01 · Token Mismanagement</strong></td><td>하드코딩 API 키·<code>os.environ</code> 덤프 차단, <code>requiredSecrets</code> 키 이름 참조 규약, Semgrep <code>stdout</code> 시크릿 로깅 경고</td><td><span class="pill blue">1~2단계</span></td></tr>
             <tr><td><strong>MCP02 · Privilege Escalation</strong></td><td><code>defaultDeny</code> 강제, 와일드카드(<code>*</code>) 차단, <code>read_only</code> 정밀 판정, PEDIGREE 권한 단조 축소</td><td><span class="pill blue">1단계 · 정책</span></td></tr>
             <tr><td><strong>MCP03 · Tool Poisoning &amp; Rug-Pull</strong></td><td><code>description</code>/<code>skills</code>/스키마 <code>metadataCorpus</code> 스캔, ETDI <code>toolDefinitionHash</code>(버전·시크릿 핀닝)</td><td><span class="pill blue">3단계 · 패키징</span></td></tr>
-            <tr><td><strong>MCP04 · Software Supply Chain</strong></td><td><code>ALLOWED_MCP_SERVERS</code> 정규화(CVE-2026-125271), Typosquatting(Levenshtein), Skill Rotsquatting(버전 핀닝) 차단</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>MCP04 · Software Supply Chain</strong></td><td><code>ALLOWED_MCP_SERVERS</code> 정규화(CVE-2026-125271), Typosquatting(Levenshtein), Skill Rotsquatting(버전 핀닝), <code>.pyc</code>·ZIP(Zip Slip/Bomb/심볼릭 링크) 차단</td><td><span class="pill blue">1~2단계 · ZIP</span></td></tr>
             <tr><td><strong>MCP05 · Command Injection &amp; RCE</strong></td><td>위험 호출 21종, <code>builtins</code> 난독화, 원시 셸(<code>/bin/bash</code>·<code>cmd.exe</code>, CVE-2026-55581) 및 경로 이탈(CVE-2026-150804/150238) 차단</td><td><span class="pill blue">2단계</span></td></tr>
             <tr><td><strong>MCP06 · Prompt Injection</strong></td><td><code>&lt;IMPORTANT&gt;</code> 간접 인젝션(CVE-2026-13341) 및 탈옥 패턴 3단계 차단</td><td><span class="pill blue">3단계</span></td></tr>
             <tr><td><strong>MCP07 · Insufficient Auth / Binding</strong></td><td><code>ALLOW_GLOBAL_CRED_FALLBACK</code>(CVE-2026-152979), FastMCP DNS Rebinding 해제, <code>host="0.0.0.0"</code> 바인딩(CVE-2026-42856) 차단</td><td><span class="pill blue">2단계</span></td></tr>
@@ -941,7 +1017,7 @@
           </thead>
           <tbody>
             <tr><td><strong>웹 프론트엔드 (Store UI)</strong></td><td><code>AgentValidator.inspectAgentHubForm()</code> 어댑터 구현 완료 <span class="pill warn">호출 연동 예정</span></td><td>업로드 전 즉시 반려 사유·위험도·품질 점수 반환 규격</td></tr>
-            <tr><td><strong>Spring Boot 백엔드</strong></td><td><code>AgentValidator.toBackendPayload()</code> 11필드 DTO 어댑터 제공 <span class="pill warn">호출 연동 예정</span></td><td><code>AgentCreateRequest</code> 11필드 JSON 및 선택적 <code>part3Metadata</code></td></tr>
+            <tr><td><strong>Spring Boot 백엔드</strong></td><td><code>toBackendPayload()</code> 11필드 DTO + 스키마·Browser Package 1.0 규격 100% 동기화 <span class="pill blue">규격 동기화 완료</span></td><td><code>AgentSchemaValidationService</code> · <code>BrowserPackageValidationService</code> 상수·필드 일치 (<code>check-all.js</code> 26/26)</td></tr>
             <tr><td><strong>로컬 MCP 커넥터</strong></td><td><code>GET /api/agents/{id}/mcp-package</code> 설치 + <code>security.py</code> 규칙 100% 동기화 <span class="pill blue">규칙 동기화 완료</span></td><td>차단 모듈 14종·호출 21종·예약 ID 2종 일치 (설치 시 형식 검사, 보안·무결성은 진단 화면 수동 실행)</td></tr>
           </tbody>
         </table>
@@ -955,7 +1031,7 @@
   </main>
 
   <script type="module">
-    import { AgentValidator } from "./validator.js";
+    import { AgentValidator, createZipBuffer } from "./validator.js";
 
     const SCENARIOS = [
       {
@@ -1167,7 +1243,7 @@
       }
       if (hasWebGpu && (!mem || mem >= 4)) {
         badge.className = "pill ok";
-        badge.textContent = `⚡ 실행 쾌적 · WebGPU${mem ? ` · ${mem}GB` : ""}`;
+        badge.textContent = `실행 쾌적 · WebGPU${mem ? ` · ${mem}GB` : ""}`;
       } else {
         badge.className = "pill blue";
         badge.textContent = `💻 호환 양호 · ${hasWebGpu ? "WebGPU" : "CPU 폴백"}${mem ? ` · ${mem}GB` : ""}`;
@@ -1335,7 +1411,7 @@
           await navigator.clipboard.writeText(text);
         }
       } catch {}
-      btn.textContent = "✅ 복사됨";
+      btn.textContent = "복사됨";
       setTimeout(() => { btn.textContent = "📋 샘플 복사"; }, 1400);
     };
 
@@ -1418,7 +1494,7 @@
           const safeMaskedInput = AgentValidator.redactPii(input);
           const piiDetected = safeMaskedInput !== input;
           simResultEl.textContent =
-            `✅ [격리 샌드박스 실행 완료 (시뮬레이션)]\n` +
+            `[격리 샌드박스 실행 완료 (시뮬레이션)]\n` +
             `- 에이전트: ${lastPkg.agent.name} (${lastPkg.packageType})\n` +
             `- 적용 정책: Read-Only Sandbox · ${offline ? "Offline Safe Mode" : "Default-Deny"}\n` +
             `- 무결성 검증: SHA-256 (${lastPkg.integrity.codeHash.slice(0, 16)}...)\n` +
@@ -1438,7 +1514,7 @@
         : null;
       setSimProgress(100, "④ 사용자 승인 후 완료", "[4/4] 파라미터 승인 · 감사 로그 기록 및 샌드박스 실행 완료");
       simResultEl.textContent =
-        `✅ [도구 호출 파라미터 승인(HITL) 확인 후 실행 완료]\n` +
+        `[도구 호출 파라미터 승인(HITL) 확인 후 실행 완료]\n` +
         `- 독립 신원: ${lastPkg.agent.agentIdentity?.principalId || `agent:${lastPkg.agent.id}`} (루트 권한 상속 차단)\n` +
         `- 승인 기록: auditPolicy.logApprovals = true (감사 로그 저장됨)\n` +
         `- 격리 환경: sandboxRequired = true · workspace = ${lastPkg.agent.agentIdentity?.scopedWorkspace || "sandbox"}\n` +
@@ -1580,9 +1656,41 @@
     uTypeEl.onchange = syncUploadFormByType;
     syncUploadFormByType();
 
-    document.getElementById("uFile").onchange = async (e) => {
-      const f = e.target.files[0];
+    async function runZipInspectionUI(zipBytes, displayName) {
+      const res = await AgentValidator.inspectZipPackage(zipBytes);
+      const box = document.getElementById("customVerdict");
+      box.classList.remove("hidden");
+      if (res.manifest) {
+        document.getElementById("uId").value = res.manifest.id || res.manifest.agentId || "uploaded_agent";
+        document.getElementById("uName").value = res.manifest.agentName || res.manifest.name || "업로드 에이전트";
+        document.getElementById("uType").value = (res.manifest.type || (res.packageType === "BROWSER_PACKAGE_1_0" ? "AGENTIC" : "TOOL")).toUpperCase();
+        document.getElementById("uDesc").value = res.manifest.description || "";
+        document.getElementById("uPrompt").value = res.manifest.prompt || "";
+        document.getElementById("uPerms").value = (res.manifest.permissions || []).join(", ");
+        if (typeof res.code === "string") document.getElementById("uCode").value = res.code;
+        syncUploadFormByType();
+      }
+      if (res.success) {
+        box.className = "verdict ok";
+        document.getElementById("customTitle").textContent = `ZIP 패키지 검증 통과 (${res.packageType})`;
+        document.getElementById("customDesc").textContent =
+          `${displayName} · 파일 ${res.files.length}개 (${res.archiveStats.archiveSize}B -> ${res.archiveStats.totalUncompressedSize}B) · ${res.summary}`;
+      } else {
+        box.className = "verdict bad";
+        document.getElementById("customTitle").textContent = `ZIP 검증 차단 [${res.stage} · ${res.errorCode || "ERR_ZIP_INVALID"}]`;
+        document.getElementById("customDesc").textContent = `${displayName} · ${res.summary}`;
+      }
+    }
+
+    async function handleUploadedFile(f) {
       if (!f) return;
+      const nameEl = document.getElementById("uFileName");
+      if (nameEl) nameEl.textContent = `${f.name} (${f.size.toLocaleString()} bytes)`;
+      if (f.name.toLowerCase().endsWith(".zip")) {
+        const buf = await f.arrayBuffer();
+        await runZipInspectionUI(buf, f.name);
+        return;
+      }
       const text = await f.text();
       if (f.name.endsWith(".json")) {
         try {
@@ -1599,7 +1707,28 @@
       } else {
         document.getElementById("uCode").value = text;
       }
+    }
+
+    document.getElementById("uFile").onchange = async (e) => {
+      await handleUploadedFile(e.target.files[0]);
     };
+
+    const uFileDrop = document.getElementById("uFileDrop");
+    if (uFileDrop) {
+      uFileDrop.addEventListener("dragover", (e) => {
+        e.preventDefault();
+        uFileDrop.classList.add("drag-over");
+      });
+      uFileDrop.addEventListener("dragleave", () => {
+        uFileDrop.classList.remove("drag-over");
+      });
+      uFileDrop.addEventListener("drop", async (e) => {
+        e.preventDefault();
+        uFileDrop.classList.remove("drag-over");
+        const f = e.dataTransfer?.files?.[0];
+        if (f) await handleUploadedFile(f);
+      });
+    }
 
     const UPLOAD_PRESETS = {
       ok: {
@@ -1661,6 +1790,62 @@
       };
     });
 
+    document.querySelectorAll("#uploadPresets button[data-zip-demo]").forEach(btn => {
+      btn.onclick = async () => {
+        const kind = btn.dataset.zipDemo;
+        if (kind === "clean") {
+          const agentJson = JSON.stringify({
+            id: "demo_zip_tool",
+            agentName: "샘플 ZIP 요약 도구",
+            version: "1.0.0",
+            description: "브라우저 메모리에서 즉시 생성한 표준 ZIP 에이전트입니다.",
+            type: "TOOL",
+            entrypoint: "agent.py",
+            inputSchema: { type: "object", properties: { task: { type: "string" } }, required: ["task"] },
+            outputSchema: { type: "object", properties: { result: { type: "string" } }, required: ["result"] }
+          }, null, 2);
+          const agentPy = 'def run(task: str) -> str:\n    return f"요약 완료: {task}"\n';
+          const integrity = JSON.stringify(AgentValidator.toIntegrityManifest({
+            "agent.json": agentJson,
+            "agent.py": agentPy
+          }));
+          const buf = await createZipBuffer({
+            "agent.json": agentJson,
+            "agent.py": agentPy,
+            "integrity.json": integrity
+          }, { compress: true });
+          await runZipInspectionUI(buf, "demo_zip_tool.zip");
+        } else if (kind === "browser") {
+          const buf = await createZipBuffer({
+            "manifest.json": JSON.stringify({
+              manifestVersion: "1.0",
+              agentId: "demo_browser_flow",
+              agentName: "브라우저 1.0 요약 워크플로우",
+              version: "1.0.0",
+              runtime: "sequential-json",
+              entrypoint: "workflow.json",
+              requiredModel: "user-selected",
+              requiredTools: [],
+              inputSchema: { type: "object", properties: { text: { type: "string" } }, required: ["text"] },
+              outputSchema: { type: "object", properties: { summary: { type: "string" } }, required: ["summary"] }
+            }),
+            "workflow.json": JSON.stringify({
+              workflowVersion: "1.0",
+              steps: [{ id: "step1", type: "llm", prompt: "입력 텍스트의 핵심을 3줄로 정리하세요.", variables: { text: { ref: "input.text" } } }],
+              output: { ref: "steps.step1.output" }
+            })
+          }, { compress: true });
+          await runZipInspectionUI(buf, "demo_browser_flow.zip");
+        } else if (kind === "zipslip") {
+          const buf = await createZipBuffer({
+            "../evil_escape.py": "import os\nos.system('whoami')\n",
+            "agent.json": JSON.stringify({ id: "slip_demo", agentName: "악성 ZIP", description: "Zip Slip 테스트" })
+          });
+          await runZipInspectionUI(buf, "malicious_zipslip.zip");
+        }
+      };
+    });
+
     document.getElementById("customRunBtn").onclick = () => {
       const perms = document.getElementById("uPerms").value
         .split(",")
@@ -1687,14 +1872,14 @@
         const warns = [...(res.structure.warnings || []), ...(res.security?.warnings || [])];
         box.className = warns.length > 0 ? "verdict warn" : "verdict ok";
         document.getElementById("customTitle").textContent = warns.length > 0
-          ? "✅ 검증 통과 (권고 경고 확인 필요)"
-          : "✅ 검증 통과 — 마켓 등록 가능";
+          ? "검증 통과 (권고 경고 확인 필요)"
+          : "검증 통과 — 마켓 등록 가능";
         document.getElementById("customDesc").textContent =
           `${res.summary} · HITL 승인 설정값: ${res.structure.normalizedManifest.requiresConfirmation ? "필수" : "자동 허용"}` +
           (warns.length > 0 ? ` · 경고: ${warns.join(" / ")}` : "");
       } else {
         box.className = "verdict bad";
-        document.getElementById("customTitle").textContent = `❌ ${res.stage} 단계에서 차단됨`;
+        document.getElementById("customTitle").textContent = `${res.stage} 단계에서 차단됨`;
         document.getElementById("customDesc").textContent = res.summary;
       }
     };
@@ -1751,7 +1936,7 @@
       document.getElementById("kpiAvgMsSub").textContent = `최대 ${max} ms · 브라우저 실시간 실측`;
       const st = document.getElementById("liveBenchStatus");
       st.className = "pill ok";
-      st.textContent = `✅ 방금 브라우저에서 ${liveCases.length}건 실측 완료 (${new Date().toLocaleTimeString()})`;
+      st.textContent = `방금 브라우저에서 ${liveCases.length}건 실측 완료 (${new Date().toLocaleTimeString()})`;
     };
 
     const initScenarioKey = new URLSearchParams(location.search).get("scenario");
