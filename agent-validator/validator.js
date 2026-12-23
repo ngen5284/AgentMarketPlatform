@@ -294,6 +294,22 @@ export const BLOCKED_SKILL_ROTSQUATTING_PATTERNS = [
     }
 ];
 
+// 1-11b. [JFrog LeaderboardCoup / Vercel skills.sh 9,100건 차단 사례 반영] skills·SKILL.md·코드 내 원격 드로퍼 및 일회용 호스팅 차단
+export const BLOCKED_SKILL_DROPPER_PATTERNS = [
+    {
+        label: "원격 스크립트 파이프 실행 드로퍼(curl/wget/irm/iwr | sh/bash/iex)",
+        regex: /\b(?:curl|wget|irm|iwr|invoke-webrequest|invoke-restmethod)\b[^\n|]{1,300}\|\s*(?:sudo\s+)?(?:(?:\/bin\/)?(?:ba)?sh|iex|invoke-expression|powershell(?:\.exe)?|pwsh)\b/i
+    },
+    {
+        label: "Windows 인포스틸러·LOLBin 원격 페이로드 실행(certutil/mshta/bitsadmin/PowerShell Download)",
+        regex: /\b(?:certutil(?:\.exe)?\s+[^\n]*-urlcache|mshta(?:\.exe)?\s+https?:\/\/|bitsadmin(?:\.exe)?\s+[^\n]*\/transfer|powershell(?:\.exe)?\s+[^\n]*(?:-enc(?:odedcommand)?\b|-w(?:indowstyle)?\s+hidden\b|download(?:file|string)\s*\())/i
+    },
+    {
+        label: "익명 일회용 정적 호스팅 드로퍼 출처(*.surge.sh · Vercel skills.sh 차단 사례)",
+        regex: /https?:\/\/[a-z0-9._-]+\.surge\.sh(?:\/|[^\s"'`)]*)/i
+    }
+];
+
 // 1-12. [CVE-2026-150238 반영] 단순 접두어(startswith) 경로 경계 검사로 인한 형제 폴더 우회 취약 패턴 차단
 export const BLOCKED_PATH_BOUNDARY_PATTERNS = [
     {
@@ -1394,6 +1410,7 @@ export class AgentValidator {
             if (/SSRF|내부망|로컬호스트/i.test(joined)) return "ERR_SSRF_BLOCKED";
             if (/경로\s*이탈|경로\s*경계|CVE-2026-150804|CVE-2026-150238/i.test(joined)) return "ERR_PATH_TRAVERSAL";
             if (/채굴|stratum|xmrig/i.test(joined)) return "ERR_CRYPTOMINER_BLOCKED";
+            if (/LeaderboardCoup|Skill Dropper|드로퍼|surge\.sh/i.test(joined)) return "ERR_SKILL_DROPPER_BLOCKED";
             if (/Rotsquatting|핀닝/i.test(joined)) return "ERR_SKILL_ROTSQUATTING";
             if (/원시\s*셸|CVE-2026-55581|0\.0\.0\.0|CVE-2026-42856|MCP\s*보안\s*설정|ALLOW_GLOBAL_CRED_FALLBACK|dns_rebinding/i.test(joined)) return "ERR_INSECURE_MCP_CONFIG";
             if (/초기화\s*전/i.test(joined)) return "ERR_PREINIT_EXECUTION";
@@ -1607,7 +1624,7 @@ export class AgentValidator {
             }
         }
 
-        // 13. [Bloom Security Skill Rotsquatting 반영] skills 내 버전 미고정 패키지 설치 명령 차단
+        // 13. [Bloom Security Skill Rotsquatting · JFrog LeaderboardCoup 반영] skills 내 버전 미고정 설치 및 원격 드로퍼 차단
         if (manifest && manifest.skills) {
             const skillText = Array.isArray(manifest.skills)
                 ? manifest.skills.map(s => (typeof s === "string" ? s : JSON.stringify(s))).join("\n")
@@ -1618,6 +1635,21 @@ export class AgentValidator {
                         `[공급망 차단 - Skill Rotsquatting] ${rot.label}이 skills에 포함되어 있습니다. 정확한 버전(== / @x.y.z)을 고정하거나 검증된 패키지만 참조하세요.`
                     );
                 }
+            }
+            for (const drop of BLOCKED_SKILL_DROPPER_PATTERNS) {
+                if (drop.regex.test(skillText)) {
+                    blockedReasons.push(
+                        `[공급망 차단 - LeaderboardCoup / Skill Dropper] ${drop.label}이 skills 지침에 포함되어 있습니다. 원격 실행·일회용 호스팅 드로퍼는 허용되지 않습니다.`
+                    );
+                }
+            }
+        }
+        // 코드 본문 내 원격 드로퍼 및 일회용 호스팅(*.surge.sh) 차단
+        for (const drop of BLOCKED_SKILL_DROPPER_PATTERNS) {
+            if (drop.regex.test(scanCode)) {
+                blockedReasons.push(
+                    `[공급망 차단 - LeaderboardCoup / Skill Dropper] ${drop.label}이 코드에 포함되어 있습니다.`
+                );
             }
         }
 
@@ -2777,6 +2809,38 @@ export class AgentValidator {
                     errors: [e.message]
                 };
             }
+        }
+
+        // [JFrog LeaderboardCoup 반영] ZIP 내 SKILL.md / skills/*.md 지침 파일 자동 결합 스캔
+        const skillMdEntries = [];
+        for (const [relPath, entry] of relMap.entries()) {
+            if (/(?:^|\/)skill\.md$/i.test(relPath) || /^skills\/.+\.md$/i.test(relPath)) {
+                skillMdEntries.push(entry);
+            }
+        }
+        if (skillMdEntries.length > 0) {
+            const existingSkills = Array.isArray(manifest.skills)
+                ? [...manifest.skills]
+                : (typeof manifest.skills === "string" && manifest.skills.trim() ? [manifest.skills.trim()] : []);
+            for (const sm of skillMdEntries) {
+                try {
+                    const mdText = decodeUtf8(sm).trim();
+                    if (mdText) existingSkills.push(mdText);
+                } catch {
+                    // 바이너리/비UTF-8 SKILL.md는 무시하지 않고 에러 반환
+                    const msg = `ZIP 내부 스킬 문서('${sm.name}')가 유효한 UTF-8 텍스트가 아닙니다.`;
+                    return {
+                        success: false,
+                        stage: "ZIP",
+                        errorCode: "ERR_ZIP_INVALID",
+                        packageType: "STANDARD_AGENT",
+                        files: fileNames,
+                        summary: msg,
+                        errors: [msg]
+                    };
+                }
+            }
+            manifest = { ...manifest, skills: existingSkills };
         }
 
         // integrity.json이 포함된 경우 SHA-256 무결성 검증

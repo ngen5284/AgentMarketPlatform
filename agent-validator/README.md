@@ -24,9 +24,9 @@
 
 | 검증 항목 | 스크립트 | 결과 | 비고 |
 |---|---|---:|---|
-| 종합 단위 테스트 | `node agent-validator/test.js` | **199 / 199** | 50개 시나리오 (구조·보안·프롬프트·ZIP·백엔드 규격) |
+| 종합 단위 테스트 | `node agent-validator/test.js` | **204 / 204** | 51개 시나리오 (구조·보안·프롬프트·ZIP·LeaderboardCoup·백엔드 규격) |
 | 크로스 파트 일관성 | `node agent-validator/check-all.js` | **26 / 26** | `agents/` 5종 + 2번 백엔드 Java + 4번 Python + ZIP 라운드트립 |
-| 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **52 / 52** | 정상 18 · 악성 34 / **Recall 100% · FPR 0% · 평균 1.119 ms (최대 9.547 ms)** |
+| 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **53 / 53** | 정상 18 · 악성 35 / **Recall 100% · FPR 0% · 평균 0.767 ms (최대 10.744 ms)** |
 | 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **12 / 12** | 서킷 브레이커 · Kill Switch · Dry-Run 프로토타입 |
 
 > 자체 정적 분석 벤치마크 기준 수치이며, 런타임 동적 우회까지 보장하지는 않습니다.
@@ -61,7 +61,7 @@ flowchart TD
 ### 0단계 · 실제 업로드 `.zip` 아카이브 보안 (`inspectZipPackage`)
 - **Zip Slip · 심볼릭 링크 차단**: `../`, 절대 경로, Windows 드라이브 경로, Unix 심볼릭 링크(`S_IFLNK = 0o120000`, `connector/integrity.py` 정책 일치) 차단 (`ERR_PATH_TRAVERSAL`).
 - **Zip Bomb 방어**: 압축 해제 비율 **200배** 초과, 단일 파일/전체 해제 크기 및 엔트리 상한 초과 시 스트리밍 단계에서 즉시 중단 (`ERR_ZIP_BOMB`).
-- **공급망 은닉 차단**: 대소문자 충돌 파일명(`agent.py` vs `AGENT.PY`), 컴파일 바이트코드(`.pyc`/`.pyo`·`__pycache__`, SkillSpector SC8), `entrypoint` 외 은닉 스크립트(`.py`/`.js`/`.ts`) 전체 결합 스캔.
+- **공급망 은닉 차단**: 대소문자 충돌 파일명(`agent.py` vs `AGENT.PY`), 컴파일 바이트코드(`.pyc`/`.pyo`·`__pycache__`, SkillSpector SC8), `SKILL.md`/`skills/*.md` 원격 드로퍼(`curl|bash`, `irm|iex`, `certutil`, `*.surge.sh` — JFrog LeaderboardCoup 9,100건 사례), `entrypoint` 외 은닉 스크립트(`.py`/`.js`/`.ts`) 전체 결합 스캔.
 - **원본 바이트 무결성 검증**: ZIP 내 `integrity.json` 포함 시 파일 원본 바이트 기준 SHA-256 대조 (`connector/integrity.py`와 동일).
 - **자동 유형 판별**: 표준 에이전트 ZIP과 **Browser Package 1.0 ZIP(`manifest.json` + `workflow.json`)** 자동 분기 검증.
 
@@ -79,7 +79,7 @@ flowchart TD
 - **주석·문자열 리터럴 오탐 방지**: Python `#` 주석, docstring, 일반 문자열 리터럴(`msg = "eval(x) 금지"`) 오탐을 제거하면서도 주석 내 API 키·주민번호 유출과 실제 위험 호출은 유지.
 - **위험 호출 · 난독화 · 매크로 차단**: `eval`, `exec`, `os.system`, `subprocess`, `getattr(os/builtins, ...)`, `globals()['__builtins__']`, `chr()` 조합, `rot13`, 비인가 매크로(`selenium`, `playwright`, `pyautogui`), 해킹/스캐닝(`socket`, `scapy`, `nmap`, `paramiko`), 무한 루프(`while True`), 파괴 코드(`shutil.rmtree`, `DROP TABLE`) 차단.
 - **최신 MCP · 공급망 CVE 방어**:
-  - `CVE-2026-125271` (대소문자·공백·하이픈 정규화 우회), `CVE-2026-150804` / `CVE-2026-150238` (경로 이탈 및 `startswith` 형제 폴더 우회), `CVE-2026-152979` / `FastMCP` (`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`), `CVE-2026-55581` (원시 셸 `/bin/bash`·`cmd.exe`), `CVE-2026-42856` (`0.0.0.0` 전체 바인딩), `MIOU` 초기화 전 최상위 실행, `SSRF`(169.254.169.254·사설망), 채굴기(`stratum+tcp`, `xmrig`), `Skill Rotsquatting`(버전 미고정 설치 명령), `SkillSpector SC8`(`.pyc`/`__pycache__`), `Semgrep` `stdout` 시크릿 로깅 경고.
+  - `CVE-2026-125271` (대소문자·공백·하이픈 정규화 우회), `CVE-2026-150804` / `CVE-2026-150238` (경로 이탈 및 `startswith` 형제 폴더 우회), `CVE-2026-152979` / `FastMCP` (`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`), `CVE-2026-55581` (원시 셸 `/bin/bash`·`cmd.exe`), `CVE-2026-42856` (`0.0.0.0` 전체 바인딩), `MIOU` 초기화 전 최상위 실행, `SSRF`(169.254.169.254·사설망), 채굴기(`stratum+tcp`, `xmrig`), `Skill Rotsquatting`(버전 미고정 설치 명령), `JFrog LeaderboardCoup / Vercel skills.sh`(원격 파이프 실행 드로퍼·Windows LOLBin `certutil`/`mshta`·`*.surge.sh` 일회용 호스팅 차단), `SkillSpector SC8`(`.pyc`/`__pycache__`), `Semgrep` `stdout` 시크릿 로깅 경고.
 - **NHI & PII 보호**: API 키(`sk-`, `AIza`, `ghp_`, `AKIA`)·주민번호 하드코딩 및 `os.environ` 덤프 차단, `AgentValidator.redactPii()` 마스킹 제공.
 
 ### 3단계 · 프롬프트 & 메타데이터 오염 검사 (`validatePrompt`)
@@ -88,20 +88,20 @@ flowchart TD
 ### 위험도 분류 · 패키징 · 표준 변환
 - **위험도 3단계(`LOW` / `MEDIUM` / `CRITICAL`)**: 권한·키워드·`webMcpHints` 기반으로 `requiresConfirmation`(HITL), `sandboxRequired`, `sensitiveDataFlag`, `auditPolicy` 정책값 자동 부여.
 - **무결성 · 거버넌스 유틸**: `buildDownloadPackage()`(`Schema v2.2.0`, `codeHash` / `toolDefinitionHash` / `packageHash`), `verifyPackageIntegrity()`, `revalidatePackage()`, `compareVersionSecurity()`(버전 권한 상승 Diff), `validateDelegationScope()`(IETF PEDIGREE), `buildTrustCard()`(OWASP MCP Top 10 매핑), `toA2AAgentCard()`(Google A2A `v0.2.6`).
-- **표준 에러 코드(`errorCode` · 실제 반환 28종)**: `ERR_ZIP_BOMB`, `ERR_ZIP_INVALID`, `ERR_INTEGRITY_MISMATCH`, `ERR_BROWSER_PACKAGE_INVALID`, `ERR_COMPILED_BYTECODE_BLOCKED`, `ERR_PATH_TRAVERSAL`, `ERR_MACRO_BLOCKED`, `ERR_SECRET_LEAK`, `ERR_PROMPT_INJECTION`, `ERR_CYCLE_DETECTED`, `ERR_DEFAULT_DENY_DISABLED`, `ERR_RESERVED_ID` 등 일관된 코드 반환.
+- **표준 에러 코드(`errorCode` · 실제 반환 29종)**: `ERR_ZIP_BOMB`, `ERR_ZIP_INVALID`, `ERR_INTEGRITY_MISMATCH`, `ERR_BROWSER_PACKAGE_INVALID`, `ERR_COMPILED_BYTECODE_BLOCKED`, `ERR_SKILL_DROPPER_BLOCKED`, `ERR_PATH_TRAVERSAL`, `ERR_MACRO_BLOCKED`, `ERR_SECRET_LEAK`, `ERR_PROMPT_INJECTION`, `ERR_CYCLE_DETECTED`, `ERR_DEFAULT_DENY_DISABLED`, `ERR_RESERVED_ID` 등 일관된 코드 반환.
 
 ---
 
 ## 5. 실행 방법 (테스트 · CLI · 브라우저 콘솔)
 
 ```powershell
-# 1. 단위 테스트 (50개 시나리오 · 199건)
+# 1. 단위 테스트 (51개 시나리오 · 204건)
 node agent-validator/test.js
 
 # 2. 크로스 파트 일관성 검증 (26/26 — agents/ 5종 + 백엔드 + Connector + ZIP)
 node agent-validator/check-all.js
 
-# 3. 정량 보안·성능 벤치마크 (52건: 정상 18 · 악성 34)
+# 3. 정량 보안·성능 벤치마크 (53건: 정상 18 · 악성 35)
 node agent-validator/benchmark.js
 
 # 4. 로컬 정책 집행 런타임 프로토타입 테스트 (12/12)
@@ -170,6 +170,7 @@ const zipRes = await AgentValidator.inspectZipPackage(await file.arrayBuffer());
   - 보안뉴스/IA Magazine (2026.11~12, JADEPUFFER 랜섬웨어·대학 서버 해킹), CEO Economy/Group-IB (2026.12.10~15, 금융사 54시간 AI 해킹)
   - Infosecurity Magazine/NVD (2026.12.09~11) — `CVE-2026-95858`, `CVE-2026-13341`, `MIOU` 초기화 전 악성 실행 (`ALLOWED_MCP_SERVERS`, `<IMPORTANT>` 간접 인젝션 차단, `BLOCKED_PREINIT_EXECUTION_PATTERNS`)
   - Orca Router/NVD (2026.12.14) — `CVE-2026-150804` MCP 서버 경로 검증 부재 (`BLOCKED_PATH_TRAVERSAL_PATTERNS`, `entrypoint` 경로 이탈 차단)
+  - BleepingComputer / JFrog Security Research (2026.12.23) — Vercel `skills.sh` LeaderboardCoup 악성 AI 스킬 9,100건 Windows 인포스틸러·`surge.sh` 유포 사건 (`BLOCKED_SKILL_DROPPER_PATTERNS`, `ERR_SKILL_DROPPER_BLOCKED`, ZIP `SKILL.md` 자동 스캔)
 - **표준화 · 마켓플레이스 · 빅테크 격리 & SLM**:
   - 과기정통부·NIA AI 에이전트 마켓플레이스 (2026.12.04~05, `revalidatePackage()`, `compareVersionSecurity()`), 구글 워크스페이스 MCP 채택 (2026.11.26), OpenAI Custom GPT 종료·네이버 버드·메타 뮤즈 (2026.12), 오픈AI·MS·엔비디아·노션 '인터오퍼러블 컨텍스트' 출범 (2026.12.14~15), HP Wolf for AI·AWS re:Invent 2026 (2026.12.02~11), 엔비디아 SLM 2.01배 (2026.12.04), MCP Trends Report Zero-Trust (2026.12.13)
 
