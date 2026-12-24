@@ -14,7 +14,9 @@
  *   --revalidate       발급된 v2.2.0 패키지 JSON의 무결성 + 최신 보안 규칙 지속 재검증
  *   --trust-card       마켓 상세/PR 리뷰용 보안 성적표(Trust Card) 마크다운 또는 JSON 출력
  *   --a2a-card         Google A2A(Agent2Agent) 표준 agent-card.json 출력
- *   --json             검증 리포트를 JSON으로 출력
+ *   --format=summary|json  출력 형식 지정 (기본: summary)
+ *   --min-severity=LOW|MEDIUM|CRITICAL  지정 위험도 이상일 때 실패(Exit 1) 처리
+ *   --json             검증 리포트를 JSON으로 출력 (--format=json 동일)
  */
 
 import fs from "fs";
@@ -25,6 +27,19 @@ const args = process.argv.slice(2);
 const flags = new Set(args.filter(a => a.startsWith("--")));
 const positionals = args.filter(a => !a.startsWith("--"));
 const targetPath = positionals[0];
+
+const getFlagValue = (prefix) => {
+    const found = args.find(a => a.startsWith(`${prefix}=`));
+    return found ? found.slice(prefix.length + 1).trim() : null;
+};
+const outputFormat = (getFlagValue("--format") || (flags.has("--json") ? "json" : "summary")).toLowerCase();
+const isJsonOutput = outputFormat === "json";
+const minSeverity = (getFlagValue("--min-severity") || "").toUpperCase();
+const SEVERITY_RANK = { LOW: 1, MEDIUM: 2, CRITICAL: 3 };
+const exceedsMinSeverity = (riskLevel) => {
+    if (!minSeverity || !SEVERITY_RANK[minSeverity]) return false;
+    return (SEVERITY_RANK[String(riskLevel || "LOW").toUpperCase()] || 0) >= SEVERITY_RANK[minSeverity];
+};
 
 function loadAgentTarget(inputPath) {
     const resolved = path.resolve(inputPath);
@@ -208,8 +223,8 @@ const { agentDir, manifestPath, rawManifestText, manifest, codePath, code } = lo
 const result = AgentValidator.inspect(manifest, code);
 
 if (!result.success) {
-    if (flags.has("--json")) {
-        console.log(JSON.stringify(result, null, 2));
+    if (isJsonOutput) {
+        console.log(JSON.stringify({ status: "FAIL", ...result }, null, 2));
     } else {
         console.error("\n========================================================");
         console.error(`🔍 [에이전트 검증 시작] ID: ${manifest.id || "알 수 없음"}`);
@@ -218,6 +233,17 @@ if (!result.success) {
         console.error(`❌ [검증 실패 - 반려] 단계: ${result.stage}`);
         console.error(`- 사유: ${result.summary}`);
         console.error("\n========================================================\n");
+    }
+    process.exit(1);
+}
+
+const detectedRisk = result.structure.normalizedManifest.riskLevel;
+if (exceedsMinSeverity(detectedRisk)) {
+    const sevMsg = `위험도 임계치 초과: 탐지 위험도(${detectedRisk}) >= --min-severity=${minSeverity}`;
+    if (isJsonOutput) {
+        console.log(JSON.stringify({ status: "FAIL", ...result, success: false, severityBlocked: true, summary: sevMsg }, null, 2));
+    } else {
+        console.error(`❌ [위험도 정책 차단] ${sevMsg}`);
     }
     process.exit(1);
 }
@@ -259,8 +285,8 @@ if (flags.has("--write-integrity")) {
     process.exit(0);
 }
 
-if (flags.has("--json")) {
-    console.log(JSON.stringify(result, null, 2));
+if (isJsonOutput) {
+    console.log(JSON.stringify({ status: "PASS", ...result }, null, 2));
     process.exit(0);
 }
 
@@ -268,7 +294,7 @@ console.log("\n========================================================");
 console.log(`🔍 [에이전트 검증 시작] ID: ${manifest.id || "알 수 없음"}`);
 console.log(`📁 검사 대상: ${agentDir}`);
 console.log("========================================================\n");
-console.log("✅ [검증 성공] 마켓플레이스 등록 및 배포 가능");
+console.log("✅ [검증 성공 - status: PASS] 마켓플레이스 등록 및 배포 가능");
 console.log(`- 유형: ${result.structure.type}`);
 console.log(`- 위험도 등급: ${result.structure.normalizedManifest.riskLevel}`);
 console.log(`- 사람 승인 필수 여부: ${result.structure.normalizedManifest.requiresConfirmation ? "예(필수)" : "아니오"}`);

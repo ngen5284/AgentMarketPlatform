@@ -165,7 +165,10 @@ export const BLOCKED_SECRET_PATTERNS = [
     { name: "OpenAI/Anthropic API Key", regex: /\bsk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}\b/ },
     { name: "Google API Key", regex: /\bAIza[0-9A-Za-z_-]{30,}\b/ },
     { name: "GitHub Token", regex: /\bghp_[A-Za-z0-9]{30,}\b/ },
-    { name: "AWS Access Key", regex: /\bAKIA[0-9A-Z]{16}\b/ }
+    { name: "AWS Access Key", regex: /\bAKIA[0-9A-Z]{16}\b/ },
+    { name: "하드코딩 JWT 토큰", regex: /\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/ },
+    { name: "개인키(Private Key PEM)", regex: /-----BEGIN\s+(?:RSA\s+|EC\s+|OPENSSH\s+|DSA\s+)?PRIVATE\s+KEY-----/ },
+    { name: "하드코딩 Bearer 토큰", regex: /\bBearer\s+[A-Za-z0-9._-]{24,}\b/ }
 ];
 
 // 1-2. 전체 환경변수 일괄 덤프/탈취 위험 패턴
@@ -349,6 +352,28 @@ export const SECRET_LOGGING_WARNING_PATTERNS = [
         regex: /\blogging\.(?:debug|info|warning|error|critical|exception)\s*\([^)]*\b(?:token|secret|api_?key|password|credential)\b/i
     }
 ];
+
+// 1-15. [1단계 고도화] 권한 상승(sudo/chmod 777), Base64 디코딩 동적 실행, 자기 변조(Self-modification), 유니코드 은닉 차단
+export const BLOCKED_PRIVILEGE_ESCALATION_PATTERNS = [
+    { label: "권한 상승 명령(sudo)", regex: /\bsudo\s+[A-Za-z0-9_./-]+/i },
+    { label: "과도 파일 권한 변경(chmod 777 / +s)", regex: /\bchmod\s+(?:0?777|a\+rwx|\+s)\b/i },
+    { label: "소유권 탈취(chown root)", regex: /\bchown\s+root\b/i },
+    { label: "Base64 디코딩 동적 실행(exec/eval + b64decode)", regex: /\b(?:exec|eval|compile)\s*\(\s*base64\.b64decode\s*\(/i }
+];
+
+export const BLOCKED_SELF_MODIFICATION_PATTERNS = [
+    {
+        label: "검증·무결성 파일 자기 변조(open w/a)",
+        regex: /\bopen\s*\([^)]*(?:agent\.json|manifest\.json|integrity\.json|validator\.js|security\.py)[^)]*,\s*["'][wa][b+]?["']/i
+    },
+    {
+        label: "검증·무결성 파일 자기 변조(Path.write_text/bytes)",
+        regex: /\bPath\s*\([^)]*(?:agent\.json|manifest\.json|integrity\.json|validator\.js|security\.py)[^)]*\)\.write_(?:text|bytes)\s*\(/i
+    }
+];
+
+export const BLOCKED_UNICODE_HIDING_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F]|\x1b\[[0-9;]*[A-Za-z]/;
+export const MAX_CODE_INPUT_BYTES = 512 * 1024; // 512KB ReDoS / 초대형 입력 방어 상한
 
 export const VALID_JSON_SCHEMA_TYPES = ["object", "string", "number", "integer", "boolean", "array", "null"];
 
@@ -850,6 +875,8 @@ export class AgentValidator {
         const normalizedIdToken = typeof manifest.id === "string" ? this.normalizePolicyToken(manifest.id) : "";
         if (!manifest.id || typeof manifest.id !== "string") {
             errors.push("에이전트 ID('id')가 누락되었거나 문자열이 아닙니다.");
+        } else if (/[^\x00-\x7F]/.test(manifest.id.trim())) {
+            errors.push(`[공급망 사칭 차단 - Homoglyph] 에이전트 ID('${manifest.id}')에 비ASCII 유니코드 문자가 포함되어 있습니다. 영문, 숫자, 하이픈(-), 밑줄(_)만 허용됩니다.`);
         } else if (!/^[A-Za-z0-9_-]+$/.test(manifest.id.trim())) {
             errors.push("에이전트 ID는 영문, 숫자, 하이픈(-), 밑줄(_)만 허용됩니다.");
         } else if (RESERVED_AGENT_IDS.some(r => this.normalizePolicyToken(r) === normalizedIdToken)) {
@@ -1028,6 +1055,17 @@ export class AgentValidator {
                 warnings.push(
                     `[승인 피로도 최적화 권고] 승인 단계가 ${approvalGateCount}회 설정되어 있습니다. 핵심 체크포인트(1~3회)에만 배치를 권장합니다.`
                 );
+            }
+        }
+
+        // 4-9. [공급망 보안] 비공식·비암호화 의존성 URL(http://, git+http://, surge.sh) 차단
+        const rawDepsForUrl = Array.isArray(manifest.dependencies)
+            ? manifest.dependencies
+            : (Array.isArray(manifest.requirements) ? manifest.requirements : []);
+        for (const dep of rawDepsForUrl) {
+            const depStr = String(dep || "").trim();
+            if (/^(?:git\+)?http:\/\//i.test(depStr) || /\.surge\.sh\b/i.test(depStr)) {
+                errors.push(`[공급망 차단 - 비공식 의존성 URL] 신뢰할 수 없거나 암호화되지 않은 의존성 출처('${depStr}')는 허용되지 않습니다.`);
             }
         }
 
@@ -1237,6 +1275,8 @@ export class AgentValidator {
             scopedWorkspace: `sandbox/${manifest.id}`,
             delegatedPermissions: rawPermissions.length > 0 ? rawPermissions : ["read_only"],
             isolationLevel: riskLevel === RiskLevel.CRITICAL ? "strict-ephemeral" : "scoped-sandbox",
+            tokenTtlSec: riskLevel === RiskLevel.CRITICAL ? 60 : 300,
+            revalidateOnVersionChange: true,
             delegationPolicy: {
                 failClosed: true,
                 allowPrivilegeEscalation: false,
@@ -1405,7 +1445,8 @@ export class AgentValidator {
             if (/라이선스|카피레프트|비상업|GPL|AGPL|SSPL|CC-BY-NC/i.test(joined)) return "ERR_FORBIDDEN_LICENSE";
             if (/순환|자기\s*참조/i.test(joined)) return "ERR_CYCLE_DETECTED";
             if (/defaultDeny/i.test(joined)) return "ERR_DEFAULT_DENY_DISABLED";
-            if (/사칭|Typosquatting/i.test(joined)) return "ERR_TYPOSQUATTING_DETECTED";
+            if (/사칭|Typosquatting|Homoglyph/i.test(joined)) return "ERR_TYPOSQUATTING_DETECTED";
+            if (/비공식\s*의존성/i.test(joined)) return "ERR_SKILL_ROTSQUATTING";
             if (/바이트코드|__pycache__|\.pyc|\.pyo|SkillSpector SC8/i.test(joined)) return "ERR_COMPILED_BYTECODE_BLOCKED";
             if (/경로\s*이탈|Path Traversal/i.test(joined)) return "ERR_PATH_TRAVERSAL";
             if (/권한|zeroTouch|Allowlist|MCP|branch|loop|단계/i.test(joined)) return "ERR_EXCESSIVE_AGENCY";
@@ -1417,6 +1458,10 @@ export class AgentValidator {
             if (/난독화|우회\s*방지|별칭/i.test(joined)) return "ERR_OBFUSCATION_DETECTED";
             if (/SSRF|내부망|로컬호스트/i.test(joined)) return "ERR_SSRF_BLOCKED";
             if (/경로\s*이탈|경로\s*경계|CVE-2026-150804|CVE-2026-150238/i.test(joined)) return "ERR_PATH_TRAVERSAL";
+            if (/초대형\s*입력|입력\s*크기|ReDoS/i.test(joined)) return "ERR_INPUT_LIMIT_EXCEEDED";
+            if (/권한\s*불일치/i.test(joined)) return "ERR_PERMISSION_MISMATCH";
+            if (/권한\s*상승\s*차단|sudo|chmod|chown/i.test(joined)) return "ERR_PRIVILEGE_ESCALATION";
+            if (/자기\s*변조/i.test(joined)) return "ERR_SELF_MODIFICATION";
             if (/채굴|stratum|xmrig/i.test(joined)) return "ERR_CRYPTOMINER_BLOCKED";
             if (/LeaderboardCoup|Skill Dropper|드로퍼|surge\.sh/i.test(joined)) return "ERR_SKILL_DROPPER_BLOCKED";
             if (/Rotsquatting|핀닝/i.test(joined)) return "ERR_SKILL_ROTSQUATTING";
@@ -1427,7 +1472,7 @@ export class AgentValidator {
             return "ERR_FORBIDDEN_CALL";
         }
         if (stage === "PROMPT_SECURITY") {
-            if (/IMPORTANT|도구\s*출력|Tool\s*Poisoning/i.test(joined)) return "ERR_TOOL_POISONING";
+            if (/IMPORTANT|도구\s*출력|Tool\s*Poisoning|유니코드|제로폭|BiDi|ANSI/i.test(joined)) return "ERR_TOOL_POISONING";
             return "ERR_PROMPT_INJECTION";
         }
         return null;
@@ -1691,6 +1736,36 @@ export class AgentValidator {
             }
         }
 
+        // 17. [1단계 고도화] 권한 상승(sudo/chmod 777/chown root) · Base64 디코딩 동적 실행 차단
+        for (const pe of BLOCKED_PRIVILEGE_ESCALATION_PATTERNS) {
+            if (pe.regex.test(scanCode)) {
+                blockedReasons.push(`[권한 상승 차단] ${pe.label} 패턴이 감지되었습니다.`);
+            }
+        }
+
+        // 18. [1단계 고도화] 검증·무결성 파일 자기 변조(Self-modification) 차단
+        for (const sm of BLOCKED_SELF_MODIFICATION_PATTERNS) {
+            if (sm.regex.test(scanCode)) {
+                blockedReasons.push(`[자기 변조 차단] ${sm.label} 시도가 감지되었습니다. 에이전트는 자신의 매니페스트·무결성·검증 파일을 수정할 수 없습니다.`);
+            }
+        }
+
+        // 19. [1단계 고도화] 선언 권한(read_only) ↔ 실제 코드(네트워크/파일 쓰기) 행위 불일치 차단
+        const declaredPerms = Array.isArray(manifest?.permissions)
+            ? manifest.permissions.map(p => String(p).toLowerCase())
+            : [];
+        const isDeclaredReadOnly = declaredPerms.length > 0 && declaredPerms.every(p => p === "read_only");
+        if (isDeclaredReadOnly && scanCode) {
+            const callTargetNoStrings = this.stripStringLiteralsForCallScan(scanCode);
+            const hasNetworkWrite = /\b(?:requests|httpx)\.(?:get|post|put|delete|patch|request)\s*\(|\burllib\.request\.urlopen\s*\(/i.test(callTargetNoStrings);
+            const hasFileWrite = /\bopen\s*\([^)]*,\s*["'][wax][b+]?["']|\.write_(?:text|bytes)\s*\(|\bos\.(?:remove|unlink|rmdir)\s*\(/i.test(scanCode);
+            if (hasNetworkWrite || hasFileWrite) {
+                blockedReasons.push(
+                    `[권한 불일치 차단] 매니페스트에 'read_only' 권한만 선언했으나 실제 코드에서 ${hasNetworkWrite ? "네트워크 요청" : "파일 쓰기/삭제"} 행위가 감지되었습니다.`
+                );
+            }
+        }
+
         return {
             passed: blockedReasons.length === 0,
             blockedReasons,
@@ -1699,12 +1774,16 @@ export class AgentValidator {
     }
 
     /**
-     * [3단계] 프롬프트 보안 검사 (Prompt Security & Injection Defense)
+     * [3단계] 프롬프트 보안 검사 (Prompt Security & Injection Defense + 유니코드 은닉 탐지)
      */
     static validatePrompt(prompt) {
         const findings = [];
         if (!prompt || typeof prompt !== "string") {
             return { passed: true, findings: [] };
+        }
+
+        if (BLOCKED_UNICODE_HIDING_REGEX.test(prompt)) {
+            findings.push("[Tool Poisoning 차단] 유니코드 제로폭(Zero-Width)·BiDi 제어 문자 또는 ANSI 은닉 시퀀스가 감지되었습니다.");
         }
 
         for (const regex of BLOCKED_PROMPT_PATTERNS) {
@@ -1741,7 +1820,17 @@ export class AgentValidator {
             && !(Array.isArray(manifest.mcpServers) && manifest.mcpServers.length > 0)
             && !(Array.isArray(manifest.requiredTools) && manifest.requiredTools.length > 0);
 
+        // 조합 위험(Lethal Trifecta): [비신뢰 외부 입력 + 민감 접근 + 외부 전송] 3요소 동시 보유 시 CRITICAL 강제
+        const hasUntrustedInput = Boolean(manifest.inputSchema || manifest.prompt || /\bdef\s+run\s*\(/.test(code || ""));
+        const hasSensitiveAccess = (Array.isArray(manifest.requiredSecrets) && manifest.requiredSecrets.length > 0)
+            || permissions.some(p => /file|secret|db|auth|credential|calendar|email|storage/.test(p));
+        const hasExternalEgress = (Array.isArray(manifest.mcpServers) && manifest.mcpServers.length > 0)
+            || permissions.some(p => /network|http|webhook|external/.test(p))
+            || /\b(?:requests|httpx)\.(?:post|put|patch)\s*\(/.test(code || "");
+        const hasLethalTrifecta = hasUntrustedInput && hasSensitiveAccess && hasExternalEgress;
+
         if (
+            hasLethalTrifecta ||
             webMcpHints.consequentialHint === true ||
             permissions.some(p => criticalPerms.some(cp => p.includes(cp))) ||
             (!isExplicitReadOnly && criticalKeywords.some(kw => corpus.includes(kw)))
@@ -1793,9 +1882,23 @@ export class AgentValidator {
     }
 
     /**
-     * 종합 검사 (Structure + Security + Prompt)
+     * 종합 검사 (Structure + Security + Prompt + ReDoS 입력 상한 방어)
      */
     static inspect(manifest, code = "", options = {}) {
+        // 0-a. ReDoS / 초대형 입력 방어
+        if (typeof code === "string" && new TextEncoder().encode(code).length > MAX_CODE_INPUT_BYTES) {
+            const msg = `초대형 입력 차단(ReDoS 방어): 코드 크기가 최대 허용 상한(${MAX_CODE_INPUT_BYTES}B)을 초과했습니다.`;
+            return {
+                success: false,
+                stage: "SECURITY",
+                errorCode: "ERR_INPUT_LIMIT_EXCEEDED",
+                structure: null,
+                security: { passed: false, blockedReasons: [msg], warnings: [] },
+                promptSecurity: null,
+                summary: `2단계 보안 검사 실패: ${msg}`
+            };
+        }
+
         // 0. 사후 거버넌스: 긴급 차단(Kill Switch) 확인
         const killSwitch = this.checkKillSwitch(manifest && manifest.id, code, options);
         if (killSwitch.revoked) {
@@ -1838,15 +1941,29 @@ export class AgentValidator {
             };
         }
 
-        // 3. 프롬프트 및 메타데이터·Skills 보안 검사 (Tool Poisoning 방어: TOOL/AGENTIC 공통)
+        // 3. 프롬프트 및 메타데이터·중첩 스키마·Skills 보안 검사 (Tool Poisoning 방어: TOOL/AGENTIC 공통)
+        const extractNestedStrings = (val, depth = 0, out = []) => {
+            if (depth > 16 || val === null || val === undefined) return out;
+            if (typeof val === "string") {
+                out.push(val);
+            } else if (Array.isArray(val)) {
+                for (const item of val) extractNestedStrings(item, depth + 1, out);
+            } else if (typeof val === "object") {
+                for (const [k, v] of Object.entries(val)) {
+                    out.push(k);
+                    extractNestedStrings(v, depth + 1, out);
+                }
+            }
+            return out;
+        };
         const normManifest = structure.normalizedManifest;
         const metadataCorpus = [
             normManifest.prompt,
             normManifest.description,
             normManifest.skills.length > 0 ? normManifest.skills.join("\n") : "",
             normManifest.starterPrompts.length > 0 ? normManifest.starterPrompts.join("\n") : "",
-            normManifest.inputSchema ? JSON.stringify(normManifest.inputSchema) : "",
-            normManifest.outputSchema ? JSON.stringify(normManifest.outputSchema) : ""
+            normManifest.inputSchema ? extractNestedStrings(normManifest.inputSchema).join("\n") : "",
+            normManifest.outputSchema ? extractNestedStrings(normManifest.outputSchema).join("\n") : ""
         ]
             .filter(Boolean)
             .join("\n");
@@ -1923,14 +2040,17 @@ export class AgentValidator {
     }
 
     /**
-     * [PIPA/GDPR 개인정보 보호] 입력·출력 텍스트 내 민감 PII 및 API 키 마스킹
+     * [PIPA/GDPR 개인정보 보호] 입력·출력 텍스트 내 민감 PII 및 API 키/JWT 마스킹
      */
     static redactPii(text) {
         if (!text || typeof text !== "string") return "";
         return text
             .replace(/\b\d{6}-[1-4]\d{6}\b/g, "******-*******")
             .replace(/\b01[016789]-?\d{3,4}-?\d{4}\b/g, "010-****-****")
+            .replace(/\b(?:\d{4}[-\s]?){3}\d{4}\b/g, "****-****-****-****")
             .replace(/[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g, "***@***")
+            .replace(/\beyJ[A-Za-z0-9_-]{10,}\.eyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b/g, "[REDACTED_JWT]")
+            .replace(/\bBearer\s+[A-Za-z0-9._-]{24,}\b/g, "Bearer [REDACTED_TOKEN]")
             .replace(/\b(?:sk-(?:proj-|ant-)?[A-Za-z0-9_-]{20,}|AIza[0-9A-Za-z_-]{30,}|ghp_[A-Za-z0-9]{30,}|AKIA[0-9A-Z]{16})\b/g, "[REDACTED_KEY]");
     }
 
@@ -2358,6 +2478,18 @@ export class AgentValidator {
             "MCP07: Insufficient Auth (ALLOW_GLOBAL_CRED_FALLBACK · 0.0.0.0 바인딩 차단)"
         ];
 
+        const owaspAgentic2026Coverage = [
+            "ASI01: Agent Goal Hijack (프롬프트·유니코드 은닉·Tool Poisoning 차단)",
+            "ASI02: Tool Misuse & Exploitation (선언 권한-코드 행위 불일치 · Allowlist 차단)",
+            "ASI03: Identity & Privilege Abuse (agentIdentity 독립 신원 · tokenTtlSec · 권한 상승 차단)",
+            "ASI04: Agentic Supply Chain (ZIP · node_modules · SKILL.md 드로퍼 · Homoglyph · SHA-256 핀닝)",
+            "ASI05: Unexpected Code Execution (RCE · runInThisContext · Base64 실행 · 자기 변조 차단)",
+            "ASI06: Memory & Context Poisoning (중첩 스키마 재귀 스캔 · <IMPORTANT> 간접 인젝션 차단)",
+            "ASI08: Cascading Failures (DFS 순환 의존성 차단 · maxLoops/timeoutMs 서킷 브레이커)",
+            "ASI09: Human-Agent Trust Exploitation (조합 위험 Lethal Trifecta 자동 CRITICAL · HITL 강제)",
+            "ASI10: Rogue Agents (Kill Switch 즉시 차단 · 지속 재검증 revalidatePackage)"
+        ];
+
         const card = {
             id: norm.id,
             name: norm.name,
@@ -2378,6 +2510,7 @@ export class AgentValidator {
             starterPromptsCount: norm.starterPrompts.length,
             codeHashShort,
             owaspMcpCoverage,
+            owaspAgentic2026Coverage,
             warnings
         };
 

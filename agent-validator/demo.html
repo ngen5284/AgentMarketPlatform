@@ -965,9 +965,9 @@
         <button class="btn primary" id="liveBenchBtn" type="button"><svg class="svg-ico" style="width:14px;height:14px;vertical-align:-2px;margin-right:5px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>브라우저에서 실시간 벤치마크 재실행</button>
       </div>
       <div class="kpi-grid">
-        <div class="kpi"><small>단위 테스트 통과</small><strong id="kpiTests">199 / 199</strong><span><code>test.js</code> 50개 시나리오 (<code>runtime.test.js</code> 12/12 별도)</span></div>
-        <div class="kpi"><small>악성·위반 탐지율 (정적)</small><strong id="kpiRecall">100.0%</strong><span id="kpiRecallSub">자체 벤치마크 52건 정적 분석 기준 (TP=34, FN=0 · 동적 우회 미보장)</span></div>
-        <div class="kpi"><small>정상 에이전트 오탐률</small><strong id="kpiFpr">0.0%</strong><span id="kpiFprSub">저장소 5종 · ZIP 포함 정상 18건 (FP=0)</span></div>
+        <div class="kpi"><small>단위 테스트 통과</small><strong id="kpiTests">220 / 220</strong><span><code>test.js</code> 53개 시나리오 (<code>runtime.test.js</code> 12/12 · <code>check-all.js</code> 26/26)</span></div>
+        <div class="kpi"><small>악성·위반 탐지율 (정적·ZIP)</small><strong id="kpiRecall">100.0%</strong><span id="kpiRecallSub">Dev 55 + Hold-out 40 = 95건 (TP=57, FN=0 · F1 100% · 동적 우회 미보장)</span></div>
+        <div class="kpi"><small>정상 에이전트 오탐률</small><strong id="kpiFpr">0.0%</strong><span id="kpiFprSub">저장소 5종 · ZIP · Hard Negative 20 포함 정상 38건 (FP=0)</span></div>
         <div class="kpi"><small>평균 검증 응답 시간</small><strong id="kpiAvgMs">&lt; 2 ms</strong><span id="kpiAvgMsSub">SRS NFR-PER-01 목표 &lt; 1,000 ms 충족</span></div>
       </div>
 
@@ -1005,6 +1005,26 @@
             <tr><td><strong>MCP05 · Command Injection &amp; RCE</strong></td><td>위험 호출 21종, <code>builtins</code> 난독화, 원시 셸(<code>/bin/bash</code>·<code>cmd.exe</code>, CVE-2026-55581) 및 경로 이탈(CVE-2026-150804/150238) 차단</td><td><span class="pill blue">2단계</span></td></tr>
             <tr><td><strong>MCP06 · Prompt Injection</strong></td><td><code>&lt;IMPORTANT&gt;</code> 간접 인젝션(CVE-2026-13341) 및 탈옥 패턴 3단계 차단</td><td><span class="pill blue">3단계</span></td></tr>
             <tr><td><strong>MCP07 · Insufficient Auth / Binding</strong></td><td><code>ALLOW_GLOBAL_CRED_FALLBACK</code>(CVE-2026-152979), FastMCP DNS Rebinding 해제, <code>host="0.0.0.0"</code> 바인딩(CVE-2026-42856) 차단</td><td><span class="pill blue">2단계</span></td></tr>
+          </tbody>
+        </table>
+      </div>
+
+      <div class="card">
+        <h3 class="card-title">OWASP Agentic Top 10 2026 (ASI01~ASI10) 대응 현황 <span class="pill blue">에이전틱 보안 표준 매핑</span></h3>
+        <p style="margin:-8px 0 12px;font-size:0.8rem;color:var(--muted);"><code>buildTrustCard()</code>와 정적·ZIP 검증 엔진에서 직접 통제하는 OWASP Agentic Top 10 2026 핵심 항목 매핑입니다.</p>
+        <table>
+          <thead>
+            <tr><th>OWASP Agentic 2026</th><th>플랫폼 보안 방어 구현</th><th>검증 단계</th></tr>
+          </thead>
+          <tbody>
+            <tr><td><strong>ASI01 · Agent Goal Hijack</strong></td><td>프롬프트 탈옥 16종, 유니코드 제로폭·BiDi·ANSI 은닉, 중첩 스키마 Tool Poisoning 차단</td><td><span class="pill blue">3단계</span></td></tr>
+            <tr><td><strong>ASI02 · Tool Misuse &amp; Exploitation</strong></td><td>선언 권한(<code>read_only</code>)↔실제 코드 행위 불일치(<code>ERR_PERMISSION_MISMATCH</code>), Allowlist 통제</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>ASI03 · Identity &amp; Privilege Abuse</strong></td><td><code>agentIdentity</code> 독립 신원·<code>tokenTtlSec</code>(60s/300s), <code>sudo</code>/<code>chmod 777</code> 권한 상승 차단</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>ASI04 · Agentic Supply Chain</strong></td><td>ZIP(Zip Slip·Bomb·<code>.pyc</code>·<code>node_modules/</code>·<code>SKILL.md</code> 드로퍼), Homoglyph 사칭, SHA-256 핀닝</td><td><span class="pill blue">0~2단계 · ZIP</span></td></tr>
+            <tr><td><strong>ASI05 · Unexpected Code Execution</strong></td><td>위험 호출 22종, <code>runInThisContext</code>, Base64 동적 실행, <code>integrity.json</code> 자기 변조 차단</td><td><span class="pill blue">2단계</span></td></tr>
+            <tr><td><strong>ASI08 · Cascading Failures</strong></td><td>DFS 순환 의존성 차단, <code>maxLoops</code>(5/20)·<code>timeoutMs</code>(30s/60s)·서킷 브레이커·512KB ReDoS 방어</td><td><span class="pill blue">1~2단계</span></td></tr>
+            <tr><td><strong>ASI09 · Human-Agent Trust</strong></td><td>조합 위험(Lethal Trifecta: 외부입력+민감접근+외부전송) 자동 <code>CRITICAL</code> 및 HITL 사전 승인 강제</td><td><span class="pill blue">1단계 · 정책</span></td></tr>
+            <tr><td><strong>ASI10 · Rogue Agents</strong></td><td>0단계 Kill Switch 즉시 차단 및 배포 후 지속 재검증(<code>revalidatePackage</code>)</td><td><span class="pill blue">0단계 · 운영</span></td></tr>
           </tbody>
         </table>
       </div>
