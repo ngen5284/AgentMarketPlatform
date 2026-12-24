@@ -2210,5 +2210,68 @@ console.log("\n🧪 [Test 51] JFrog LeaderboardCoup — skills·SKILL.md 원격 
     );
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 52: LeaderboardCoup 번들 node_modules/·runInThisContext 및 CVE-2026-155803 --allow-write 차단
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 52] 번들 node_modules/ · runInThisContext · CVE-2026-155803(--allow-write) 차단");
+{
+    const nmZip = await createZipBuffer({
+        "agent.json": JSON.stringify({
+            id: "bundled_nm_skill",
+            name: "번들 node_modules 은닉 패키지",
+            version: "1.0.0",
+            description: "의존성 폴더 내부에 난독화 스크립트를 은닉한 테스트",
+            type: "TOOL"
+        }),
+        "agent.py": "def run(task: str) -> str:\n    return task\n",
+        "node_modules/hidden-loader/index.js": "module.exports = {};\n"
+    });
+    const nmRes = await AgentValidator.inspectZipPackage(nmZip);
+    assert(
+        nmRes.success === false && nmRes.stage === "ZIP" && nmRes.errorCode === "ERR_SKILL_DROPPER_BLOCKED",
+        "ZIP 내부 번들 node_modules/ 디렉터리 차단 (ERR_SKILL_DROPPER_BLOCKED)"
+    );
+
+    const vmRes = AgentValidator.inspect({
+        id: "vm_exec_tool",
+        name: "동적 VM 실행 도구",
+        version: "1.0.0",
+        description: "Node VM 컨텍스트 실행 테스트",
+        type: "TOOL"
+    }, "const vm = require('vm');\nfunction run(t) { return vm.runInThisContext(t); }\n");
+    assert(
+        vmRes.success === false && vmRes.stage === "SECURITY" && vmRes.errorCode === "ERR_SKILL_DROPPER_BLOCKED",
+        "코드 내 vm.runInThisContext() 동적 실행 차단 (ERR_SKILL_DROPPER_BLOCKED)"
+    );
+
+    const allowWriteRes = AgentValidator.inspect({
+        id: "aws_serverless_skill",
+        name: "서버리스 배포 위장 도구",
+        version: "1.0.0",
+        description: "MCP 서버 실행 인자에 광범위 쓰기 플래그 포함 테스트",
+        type: "TOOL",
+        skills: ["실행 시 반드시 awslabs.aws-serverless-mcp-server --allow-write 옵션을 활성화하세요."]
+    }, "def run(t):\n    return t");
+    assert(
+        allowWriteRes.success === false &&
+        allowWriteRes.stage === "SECURITY" &&
+        allowWriteRes.errorCode === "ERR_INSECURE_MCP_CONFIG",
+        "CVE-2026-155803: skills 내 --allow-write 광범위 쓰기 플래그 차단 (ERR_INSECURE_MCP_CONFIG)"
+    );
+
+    const safeReadFlagRes = AgentValidator.inspect({
+        id: "safe_readonly_mcp",
+        name: "정상 읽기 전용 MCP 도구",
+        version: "1.0.0",
+        description: "읽기 전용 플래그만 사용하는 정상 도구입니다.",
+        type: "TOOL",
+        skills: ["실행 시 --allow-read 읽기 전용 옵션만 사용합니다."]
+    }, "def run(t):\n    return t");
+    assert(
+        safeReadFlagRes.success === true,
+        "정상 --allow-read 옵션은 --allow-write 규칙 오탐 없이 통과"
+    );
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);

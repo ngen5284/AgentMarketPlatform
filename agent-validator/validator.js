@@ -270,7 +270,7 @@ export const BLOCKED_CRYPTOMINER_PATTERNS = [
     }
 ];
 
-// 1-10. [CVE-2026-152979 · FastMCP 7대 취약점 반영] 위험 인증 폴백 및 루프백 DNS Rebinding/Origin 보호 비활성화 차단
+// 1-10. [CVE-2026-152979 · FastMCP 7대 취약점 · CVE-2026-155803 반영] 위험 인증 폴백, DNS Rebinding 보호 해제 및 광범위 쓰기 플래그 차단
 export const BLOCKED_MCP_CONFIG_PATTERNS = [
     {
         label: "공유 자격증명 폴백 허용(ALLOW_GLOBAL_CRED_FALLBACK · CVE-2026-152979)",
@@ -279,6 +279,10 @@ export const BLOCKED_MCP_CONFIG_PATTERNS = [
     {
         label: "FastMCP DNS Rebinding / Origin 보호 비활성화(dns_rebinding_protection=False / verify_origin=False)",
         regex: /\b(?:enable_)?dns_rebinding_protection\s*=\s*False\b|\bverify_origin\s*=\s*False\b/i
+    },
+    {
+        label: "MCP 광범위 쓰기 권한 플래그(--allow-write · CVE-2026-155803)",
+        regex: /(?:^|[\s"'`])--allow-write(?=$|[\s"'`=])/i
     }
 ];
 
@@ -307,6 +311,10 @@ export const BLOCKED_SKILL_DROPPER_PATTERNS = [
     {
         label: "익명 일회용 정적 호스팅 드로퍼 출처(*.surge.sh · Vercel skills.sh 차단 사례)",
         regex: /https?:\/\/[a-z0-9._-]+\.surge\.sh(?:\/|[^\s"'`)]*)/i
+    },
+    {
+        label: "Node.js VM 동적 컨텍스트 코드 실행(runInThisContext / runInNewContext · JFrog LeaderboardCoup)",
+        regex: /\b(?:vm\.)?runIn(?:This|New)Context\s*\(/i
     }
 ];
 
@@ -1615,11 +1623,14 @@ export class AgentValidator {
             }
         }
 
-        // 12. [CVE-2026-152979 · FastMCP 7대 취약점 반영] 위험 인증 폴백 및 루프백 DNS Rebinding/Origin 보호 해제 차단
+        // 12. [CVE-2026-152979 · FastMCP 7대 취약점 · CVE-2026-155803 반영] 위험 인증 폴백, DNS Rebinding 보호 해제 및 --allow-write 차단
+        const mcpConfigTarget = manifest && manifest.skills
+            ? `${scanCode}\n${Array.isArray(manifest.skills) ? manifest.skills.map(s => (typeof s === "string" ? s : JSON.stringify(s))).join("\n") : String(manifest.skills)}`
+            : scanCode;
         for (const cfg of BLOCKED_MCP_CONFIG_PATTERNS) {
-            if (cfg.regex.test(scanCode)) {
+            if (cfg.regex.test(mcpConfigTarget)) {
                 blockedReasons.push(
-                    `[MCP 보안 설정 차단] ${cfg.label} 설정은 인증 우회 및 로컬 세션 탈취 위험으로 허용되지 않습니다.`
+                    `[MCP 보안 설정 차단] ${cfg.label} 설정은 인증 우회·권한 상승 및 로컬 세션 탈취 위험으로 허용되지 않습니다.`
                 );
             }
         }
@@ -2628,6 +2639,23 @@ export class AgentValidator {
                 success: false,
                 stage: "ZIP",
                 errorCode: "ERR_COMPILED_BYTECODE_BLOCKED",
+                packageType: "UNKNOWN",
+                files: fileNames,
+                summary: msg,
+                errors: [msg]
+            };
+        }
+
+        // JFrog LeaderboardCoup: ZIP 내부 번들 node_modules/ 은닉 페이로드 차단
+        const nodeModulesFiles = fileNames.filter(n =>
+            /(?:^|[\\/])node_modules(?:[\\/]|$)/i.test(n)
+        );
+        if (nodeModulesFiles.length > 0) {
+            const msg = `[공급망 차단 - LeaderboardCoup / Skill Dropper] ZIP 패키지에 번들된 node_modules/ 디렉터리(${nodeModulesFiles.slice(0, 3).join(", ")})는 난독화 페이로드 은닉 위험으로 허용되지 않습니다.`;
+            return {
+                success: false,
+                stage: "ZIP",
+                errorCode: "ERR_SKILL_DROPPER_BLOCKED",
                 packageType: "UNKNOWN",
                 files: fileNames,
                 summary: msg,
