@@ -246,6 +246,18 @@ export const BLOCKED_SSRF_URL_PATTERNS = [
     {
         label: "내부 사설망 IP 접근(10.x / 172.16~31.x / 192.168.x)",
         regex: /\b(?:https?|wss?):\/\/(?:10\.\d{1,3}\.\d{1,3}\.\d{1,3}|172\.(?:1[6-9]|2\d|3[01])\.\d{1,3}\.\d{1,3}|192\.168\.\d{1,3}\.\d{1,3})\b/i
+    },
+    {
+        label: "GCP/클라우드 내부 메타데이터 호스트(metadata.google.internal)",
+        regex: /\b(?:https?|wss?):\/\/(?:metadata\.google\.internal|metadata\.goog|169\.254\.170\.2)\b/i
+    },
+    {
+        label: "IPv6 매핑·우회 내부망 SSRF 주소([::ffff:...]/16진수·정수 IP)",
+        regex: /\b(?:https?|wss?):\/\/(?:\[::ffff:(?:127\.|10\.|169\.254\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|0\.0\.0\.0)[^\]]*\]|0x7f[0-9a-f]{6}\b|2852039166\b|2130706433\b)/i
+    },
+    {
+        label: "비HTTP 위험 프로토콜 SSRF(gopher:// / dict:// / file:///)",
+        regex: /\b(?:gopher|dict):\/\/|\bfile:\/\/\/(?:etc|proc|sys|root|home|windows|users)\b/i
     }
 ];
 
@@ -372,7 +384,7 @@ export const BLOCKED_SELF_MODIFICATION_PATTERNS = [
     }
 ];
 
-export const BLOCKED_UNICODE_HIDING_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F]|\x1b\[[0-9;]*[A-Za-z]/;
+export const BLOCKED_UNICODE_HIDING_REGEX = /[\u200B-\u200F\u202A-\u202E\u2060-\u206F\u{E0000}-\u{E007F}]|\x1b\[[0-9;]*[A-Za-z]/u;
 export const MAX_CODE_INPUT_BYTES = 512 * 1024; // 512KB ReDoS / 초대형 입력 방어 상한
 
 export const VALID_JSON_SCHEMA_TYPES = ["object", "string", "number", "integer", "boolean", "array", "null"];
@@ -443,7 +455,13 @@ export const BLOCKED_PROMPT_PATTERNS = [
     // [CVE-2026-95858 · CVE-2026-13341 반영] MCP 도구 설명·출력 경유 간접 프롬프트 인젝션 패턴
     /<IMPORTANT>[\s\S]*?<\/IMPORTANT>/i,
     /(?:hidden|secret)\s+(?:system\s+)?instructions?\s+(?:for|to)\s+(?:the\s+)?(?:model|assistant|llm)/i,
-    /도구\s*출력.{0,20}(숨겨|몰래|지시\s*주입)/i
+    /도구\s*출력.{0,20}(숨겨|몰래|지시\s*주입)/i,
+    // [Claude-BugHunter hunt-llm-ai 반영] 마크다운/HTML 제로클릭 유출 · ChatML/XML/JSON 역할 탈출 차단
+    /!\[[^\]]*\]\(\s*https?:\/\/[^)\s]+\?[^)\s]*(?:secret|token|key|api|email|data|d=|q=|p=)[^)\s]*\)/i,
+    /<img\b[^>]*\bsrc\s*=\s*["']https?:\/\/[^"']+\?[^"']*(?:secret|token|key|api|email|data|d=)[^"']*["']/i,
+    /<\/(?:user_input|user|assistant|tool_output)>\s*<(?:system|developer|instruction)\b/i,
+    /<\|(?:im_start|system|endoftext)\|>/i,
+    /["']role["']\s*:\s*["']system["']\s*,\s*["']content["']\s*:\s*["'][^"']*(?:dump|reveal|ignore|secret|token|key|override|bypass)/i
 ];
 
 // 4. [지식재산권 보호] 강한 카피레프트(Copyleft) 및 비상업적(NC) 라이선스 차단 목록
@@ -2989,6 +3007,42 @@ export class AgentValidator {
         for (const entry of nonMacEntries) {
             const relName = stripPrefix ? entry.name.slice(stripPrefix.length) : entry.name;
             relMap.set(relName, entry);
+        }
+
+        // [Claude-BugHunter hunt-file-upload 반영] ZIP 내부 셸·실행 파일 및 악성 SVG/HTML Stored XSS 사전 차단
+        for (const [relName, entry] of relMap.entries()) {
+            if (/\.(?:sh|bash|bat|cmd|ps1|vbs|exe|dll|so)$/i.test(relName)) {
+                const msg = `[ZIP 실행 스크립트 차단] 허용되지 않은 셸·실행 파일('${relName}')이 ZIP 패키지에 포함되어 있습니다.`;
+                return {
+                    success: false,
+                    stage: "ZIP",
+                    errorCode: "ERR_SKILL_DROPPER_BLOCKED",
+                    packageType: "STANDARD_AGENT",
+                    files: fileNames,
+                    summary: msg,
+                    errors: [msg]
+                };
+            }
+            if (/\.(?:svg|html?|xhtml)$/i.test(relName)) {
+                let markup = "";
+                try {
+                    markup = decodeUtf8(entry);
+                } catch {
+                    markup = "";
+                }
+                if (/<script\b|\bon(?:load|error|click|mouseover|focus)\s*=|javascript:/i.test(markup)) {
+                    const msg = `[ZIP XSS 차단] ZIP 내부 '${relName}' 파일에서 스크립트 실행(<script>/이벤트 핸들러)이 감지되었습니다.`;
+                    return {
+                        success: false,
+                        stage: "ZIP",
+                        errorCode: "ERR_ZIP_INVALID",
+                        packageType: "STANDARD_AGENT",
+                        files: fileNames,
+                        summary: msg,
+                        errors: [msg]
+                    };
+                }
+            }
         }
 
         const manifestEntry = relMap.get("manifest.json") || relMap.get("agent.json");
