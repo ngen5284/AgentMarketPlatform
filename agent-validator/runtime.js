@@ -132,8 +132,20 @@ export class PolicyEnforcedRunner {
             return { ok: false, status: reval.stage, sessionId, error: reval.reason };
         }
 
+        // 1-1. 재검증된 정규화 정책(normalizedManifest)을 단일 기준(Source of Truth)으로 강제
+        const norm = reval.inspection?.structure?.normalizedManifest || {};
+        if (norm.requiresConfirmation === true && pkg.agent.requiresConfirmation === false) {
+            const msg = "보안 정책 불일치: 정규화 정책상 HITL 승인(requiresConfirmation=true)이 필수이나 패키지에 비활성화되어 있습니다.";
+            this._recordAudit({ sessionId, agentId, principalId, event: "POLICY_TAMPERED", detail: msg });
+            return { ok: false, status: "POLICY_TAMPERED", sessionId, error: msg };
+        }
+        const effectiveRequiresConfirmation = Boolean(norm.requiresConfirmation || pkg.agent.requiresConfirmation);
+        const effectiveIdentity = norm.agentIdentity || pkg.agent.agentIdentity || {};
+
         // 2. 시크릿 볼트 주입 (선언된 requiredSecrets만 허용)
-        const reqSecrets = Array.isArray(pkg.agent.requiredSecrets) ? pkg.agent.requiredSecrets : [];
+        const reqSecrets = Array.isArray(norm.requiredSecrets)
+            ? norm.requiredSecrets
+            : (Array.isArray(pkg.agent.requiredSecrets) ? pkg.agent.requiredSecrets : []);
         const { resolved: secretContext, missing: missingSecrets } = this.vault.resolveForAgent(reqSecrets);
         if (missingSecrets.length > 0 && !options.dryRun) {
             const msg = `필수 시크릿 볼트 키 누락: ${missingSecrets.join(", ")}`;
@@ -141,14 +153,19 @@ export class PolicyEnforcedRunner {
             return { ok: false, status: "MISSING_SECRETS", sessionId, error: msg, missingSecrets };
         }
 
-        const limits = pkg.agent.executionLimits || {};
+        const limits = norm.executionLimits || pkg.agent.executionLimits || {};
         const timeoutMs = Number.isInteger(limits.timeoutMs) ? limits.timeoutMs : 30000;
         const maxConsecutive = limits.circuitBreaker?.maxConsecutiveErrors || 3;
 
         // 3. 실행 단계 구성 (AGENTIC pipelineSteps 또는 단일 단계)
-        const steps = (pkg.agenticBinding && Array.isArray(pkg.agenticBinding.pipelineSteps) && pkg.agenticBinding.pipelineSteps.length > 0)
-            ? pkg.agenticBinding.pipelineSteps
-            : [{ type: pkg.packageType === "AGENTIC" ? "llm" : "tool", agentId, requireApproval: Boolean(pkg.agent.requiresConfirmation) }];
+        const rawSteps = (norm.pipelineSteps && Array.isArray(norm.pipelineSteps) && norm.pipelineSteps.length > 0)
+            ? norm.pipelineSteps
+            : ((pkg.agenticBinding && Array.isArray(pkg.agenticBinding.pipelineSteps) && pkg.agenticBinding.pipelineSteps.length > 0)
+                ? pkg.agenticBinding.pipelineSteps
+                : null);
+        const steps = rawSteps
+            ? rawSteps
+            : [{ type: pkg.packageType === "AGENTIC" ? "llm" : "tool", agentId, requireApproval: effectiveRequiresConfirmation }];
 
         const maxLoops = Number.isInteger(limits.maxLoops) ? limits.maxLoops : 5;
         if (steps.length > Math.max(maxLoops, 10)) {
@@ -161,7 +178,7 @@ export class PolicyEnforcedRunner {
                 stepIndex: idx,
                 type: s.type,
                 target: s.agentId || agentId,
-                requiresApproval: Boolean(s.requireApproval || (idx === 0 && pkg.agent.requiresConfirmation))
+                requiresApproval: Boolean(s.requireApproval || (idx === 0 && effectiveRequiresConfirmation))
             }));
             this._recordAudit({ sessionId, agentId, principalId, event: "DRY_RUN", detail: plan });
             return {
@@ -189,7 +206,7 @@ export class PolicyEnforcedRunner {
         for (let i = startStep; i < steps.length; i++) {
             const step = steps[i];
             const targetId = step.agentId || agentId;
-            const needsApproval = Boolean(step.requireApproval) || (steps.length === 1 && Boolean(pkg.agent.requiresConfirmation));
+            const needsApproval = Boolean(step.requireApproval) || (steps.length === 1 && effectiveRequiresConfirmation);
 
             // 5. HITL 사전 승인 및 중간 데이터 편집 개입
             if (needsApproval) {
@@ -202,7 +219,7 @@ export class PolicyEnforcedRunner {
                     sessionId,
                     stepIndex: i,
                     principalId,
-                    scopedWorkspace: pkg.agent.agentIdentity?.scopedWorkspace || `sandbox/${agentId}`,
+                    scopedWorkspace: effectiveIdentity.scopedWorkspace || `sandbox/${agentId}`,
                     targetTool: targetId,
                     params: currentData
                 });
@@ -233,7 +250,9 @@ export class PolicyEnforcedRunner {
 
             // 6. 단계 실행 (Timeout Hard Cap + Rollback Snapshot + Circuit Breaker)
             rollbackSnapshots.push({ stepIndex: i, stateBefore: currentData });
-            const executor = this.toolExecutors[targetId] || this.toolExecutors.default || (async (payload) => payload);
+            const executor = (Object.hasOwn(this.toolExecutors, targetId) ? this.toolExecutors[targetId] : null)
+                || (Object.hasOwn(this.toolExecutors, "default") ? this.toolExecutors.default : null)
+                || (async (payload) => payload);
 
             try {
                 const t0 = performance.now();
@@ -241,14 +260,12 @@ export class PolicyEnforcedRunner {
                     step,
                     stepIndex: i,
                     principalId,
-                    scopedWorkspace: pkg.agent.agentIdentity?.scopedWorkspace || `sandbox/${agentId}`,
+                    scopedWorkspace: effectiveIdentity.scopedWorkspace || `sandbox/${agentId}`,
                     secrets: secretContext
                 }), timeoutMs);
                 const durationMs = Number((performance.now() - t0).toFixed(2));
 
-                const safeOutput = typeof rawResult === "string"
-                    ? this.vault.maskText(rawResult)
-                    : rawResult;
+                const safeOutput = this._maskOutputDeep(rawResult);
 
                 checkpoints[i] = {
                     stepIndex: i,
@@ -335,6 +352,27 @@ export class PolicyEnforcedRunner {
             _seedCheckpoints: prevCheckpoints,
             _startStep: stepIndex
         });
+    }
+
+    _maskOutputDeep(value, depth = 0, seen = new WeakSet()) {
+        if (typeof value === "string") {
+            return AgentValidator.redactPii(this.vault.maskText(value));
+        }
+        if (depth > 20 || value === null || typeof value !== "object") {
+            return value;
+        }
+        if (seen.has(value)) {
+            return "[Circular]";
+        }
+        seen.add(value);
+        if (Array.isArray(value)) {
+            return value.map((item) => this._maskOutputDeep(item, depth + 1, seen));
+        }
+        const out = {};
+        for (const [k, v] of Object.entries(value)) {
+            out[k] = this._maskOutputDeep(v, depth + 1, seen);
+        }
+        return out;
     }
 
     resetCircuitBreaker(agentId) {

@@ -332,12 +332,17 @@ export async function parseZipBuffer(rawInput, options = {}) {
             };
         }
 
+        const localFlags = view.getUint16(localHeaderOffset + 6, true);
+        const localMethod = view.getUint16(localHeaderOffset + 8, true);
+        const localCrc = view.getUint32(localHeaderOffset + 14, true);
+        const localCompressedSize = view.getUint32(localHeaderOffset + 18, true);
+        const localUncompressedSize = view.getUint32(localHeaderOffset + 22, true);
         const localNameLen = view.getUint16(localHeaderOffset + 26, true);
         const localExtraLen = view.getUint16(localHeaderOffset + 28, true);
         const dataStart = localHeaderOffset + 30 + localNameLen + localExtraLen;
         const dataEnd = dataStart + compressedSize;
 
-        if (dataEnd > bytes.byteLength) {
+        if (dataStart > bytes.byteLength || dataEnd > bytes.byteLength) {
             return {
                 valid: false,
                 errorCode: "ERR_ZIP_INVALID",
@@ -348,10 +353,78 @@ export async function parseZipBuffer(rawInput, options = {}) {
             };
         }
 
+        const localNameBytes = bytes.subarray(localHeaderOffset + 30, localHeaderOffset + 30 + localNameLen);
+        let localNameMatches = localNameLen === nameLen;
+        if (localNameMatches) {
+            for (let k = 0; k < nameLen; k++) {
+                if (localNameBytes[k] !== nameBytes[k]) {
+                    localNameMatches = false;
+                    break;
+                }
+            }
+        }
+        if (!localNameMatches) {
+            return {
+                valid: false,
+                errorCode: "ERR_ZIP_INVALID",
+                errors: [`ZIP Local/Central 헤더 파일명이 불일치합니다(이중 파서 혼동 차단): '${normalizedKey}'`],
+                entries: [],
+                archiveSize: bytes.byteLength,
+                totalUncompressedSize: totalUncompressed
+            };
+        }
+
+        if (localMethod !== compressionMethod) {
+            return {
+                valid: false,
+                errorCode: "ERR_ZIP_INVALID",
+                errors: [`ZIP Local/Central 헤더 압축 방식이 불일치합니다: '${normalizedKey}'`],
+                entries: [],
+                archiveSize: bytes.byteLength,
+                totalUncompressedSize: totalUncompressed
+            };
+        }
+
+        const hasDataDescriptor = (localFlags & 0x08) !== 0;
+        if (!hasDataDescriptor && (
+            localCrc !== expectedCrc ||
+            localCompressedSize !== compressedSize ||
+            localUncompressedSize !== uncompressedSize
+        )) {
+            return {
+                valid: false,
+                errorCode: "ERR_ZIP_INVALID",
+                errors: [`ZIP Local/Central 헤더 크기 또는 CRC가 불일치합니다: '${normalizedKey}'`],
+                entries: [],
+                archiveSize: bytes.byteLength,
+                totalUncompressedSize: totalUncompressed
+            };
+        }
+
         const compressedSlice = bytes.subarray(dataStart, dataEnd);
         let data;
 
         if (compressionMethod === 0) {
+            if (compressedSize !== uncompressedSize) {
+                return {
+                    valid: false,
+                    errorCode: "ERR_ZIP_INVALID",
+                    errors: [`ZIP STORE 엔트리의 압축/원본 크기가 불일치합니다: '${normalizedKey}'`],
+                    entries: [],
+                    archiveSize: bytes.byteLength,
+                    totalUncompressedSize: totalUncompressed
+                };
+            }
+            if (compressedSlice.byteLength > maxFileBytes) {
+                return {
+                    valid: false,
+                    errorCode: "ERR_ZIP_BOMB",
+                    errors: [`ZIP 파일 '${normalizedKey}'의 크기가 단일 파일 상한(${maxFileBytes} bytes)을 초과했습니다.`],
+                    entries: [],
+                    archiveSize: bytes.byteLength,
+                    totalUncompressedSize: totalUncompressed
+                };
+            }
             data = new Uint8Array(compressedSlice);
         } else if (compressionMethod === 8) {
             const cap = Math.min(maxFileBytes, maxTotalBytes - totalUncompressed, bytes.byteLength * maxExpansionRatio - totalUncompressed);
@@ -414,7 +487,7 @@ export async function parseZipBuffer(rawInput, options = {}) {
         }
 
         const actualCrc = crc32(data);
-        if (expectedCrc !== 0 && actualCrc !== expectedCrc) {
+        if (actualCrc !== expectedCrc) {
             return {
                 valid: false,
                 errorCode: "ERR_ZIP_INVALID",

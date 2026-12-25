@@ -140,6 +140,34 @@ const pipelinePkg = AgentValidator.buildDownloadPackage({
     const cleanRunner = new PolicyEnforcedRunner({ vault });
     const dryRes = await cleanRunner.executePackage(pipelinePkg, "미리보기", { dryRun: true });
     assert(dryRes.ok === true && dryRes.status === "DRY_RUN_READY" && dryRes.plan.length === 3, "Dry-Run 모드 실행 계획 시뮬레이션 반환");
+
+    // 7. A6: 구조화(객체/배열) 출력 내부 시크릿 · PII 재귀 마스킹
+    const lowPkg = AgentValidator.buildDownloadPackage({
+        id: "obj_mask_helper",
+        name: "구조화 출력 도우미",
+        version: "1.0.0",
+        description: "구조화 객체 결과를 반환하는 테스트 도구입니다.",
+        type: "TOOL"
+    }, "def run(t):\n    return t\n");
+    const objVault = new LocalSecretVault({ TEST_API_KEY: "sk-proj-SUPER_SECRET_1234567890" });
+    const objRunner = new PolicyEnforcedRunner({
+        vault: objVault,
+        toolExecutors: {
+            [lowPkg.agent.id]: async () => ({
+                nested: { token: "sk-proj-SUPER_SECRET_1234567890", phone: "010-1234-5678" },
+                list: ["Bearer abcdefghijklmnopqrstuvwxyz123456"]
+            })
+        }
+    });
+    const objRes = await objRunner.executePackage(lowPkg, "객체 마스킹 테스트");
+    assert(
+        objRes.ok === true &&
+        objRes.output.nested.token.includes("[REDACTED:TEST_API_KEY]") &&
+        !objRes.output.nested.token.includes("SUPER_SECRET") &&
+        objRes.output.nested.phone.includes("010-****-****") &&
+        objRes.output.list[0].includes("[REDACTED_TOKEN]"),
+        "A6: 구조화 객체/배열 출력 내부 시크릿·PII 재귀 마스킹 확인"
+    );
 }
 
 console.log(`\n📊 [런타임 테스트 결과] ${passed} / ${total} 통과\n`);

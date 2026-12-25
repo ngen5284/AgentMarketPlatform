@@ -72,10 +72,26 @@ function loadAgentTarget(inputPath) {
 
     let code = "";
     const entrypoint = manifest.entrypoint || "agent.py";
-    const codePath = path.join(agentDir, entrypoint);
+    if (typeof entrypoint !== "string" || path.isAbsolute(entrypoint) || entrypoint.split(/[\\/]/).includes("..")) {
+        console.error(`\n❌ 오류: 안전하지 않은 entrypoint 경로입니다: ${entrypoint}\n`);
+        process.exit(1);
+    }
+    const realAgentDir = fs.realpathSync(agentDir);
+    const codePath = path.resolve(realAgentDir, entrypoint);
+    const relCodePath = path.relative(realAgentDir, codePath);
+    if (relCodePath.startsWith("..") || path.isAbsolute(relCodePath)) {
+        console.error(`\n❌ 오류: entrypoint가 에이전트 디렉터리 경계를 벗어났습니다: ${entrypoint}\n`);
+        process.exit(1);
+    }
 
     if (fs.existsSync(codePath)) {
-        code = fs.readFileSync(codePath, "utf-8");
+        const realCodePath = fs.realpathSync(codePath);
+        const realRel = path.relative(realAgentDir, realCodePath);
+        if (realRel.startsWith("..") || path.isAbsolute(realRel)) {
+            console.error(`\n❌ 오류: entrypoint 심볼릭 링크가 에이전트 디렉터리 경계를 벗어났습니다: ${entrypoint}\n`);
+            process.exit(1);
+        }
+        code = fs.readFileSync(realCodePath, "utf-8");
     }
 
     const reqPath = path.join(agentDir, "requirements.txt");
@@ -159,8 +175,8 @@ if (isZipTarget) {
     });
 
     if (!zipResult.success) {
-        if (flags.has("--json")) {
-            console.log(JSON.stringify(zipResult, null, 2));
+        if (isJsonOutput) {
+            console.log(JSON.stringify({ status: "FAIL", ...zipResult }, null, 2));
         } else {
             console.error("\n========================================================");
             console.error(`📦 [ZIP 패키지 검증] 대상: ${resolvedTarget}`);
@@ -173,13 +189,24 @@ if (isZipTarget) {
     }
 
     if (zipResult.packageType === "STANDARD_AGENT") {
+        const zipRisk = zipResult.structure?.normalizedManifest?.riskLevel;
+        if (exceedsMinSeverity(zipRisk)) {
+            const sevMsg = `위험도 임계치 초과: 탐지 위험도(${zipRisk}) >= --min-severity=${minSeverity}`;
+            if (isJsonOutput) {
+                const { code: _omittedCode, ...report } = zipResult;
+                console.log(JSON.stringify({ status: "FAIL", ...report, success: false, severityBlocked: true, summary: sevMsg }, null, 2));
+            } else {
+                console.error(`❌ [위험도 정책 차단] ${sevMsg}`);
+            }
+            process.exit(1);
+        }
         if (flags.has("--package")) {
             console.log(JSON.stringify(AgentValidator.buildDownloadPackage(zipResult.manifest, zipResult.code), null, 2));
             process.exit(0);
         }
         if (flags.has("--trust-card")) {
             const card = AgentValidator.buildTrustCard(zipResult.manifest, zipResult.code);
-            console.log(flags.has("--json") ? JSON.stringify(card, null, 2) : card.markdownSummary);
+            console.log(isJsonOutput ? JSON.stringify(card, null, 2) : card.markdownSummary);
             process.exit(0);
         }
         if (flags.has("--a2a-card")) {
@@ -192,9 +219,9 @@ if (isZipTarget) {
         }
     }
 
-    if (flags.has("--json")) {
+    if (isJsonOutput) {
         const { code: _omittedCode, ...report } = zipResult;
-        console.log(JSON.stringify(report, null, 2));
+        console.log(JSON.stringify({ status: "PASS", ...report }, null, 2));
         process.exit(0);
     }
 

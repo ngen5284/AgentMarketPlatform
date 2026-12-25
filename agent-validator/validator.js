@@ -156,7 +156,7 @@ export const BLOCKED_IMPORT_BYPASS_PATTERNS = [
     },
     {
         label: "위험 시스템 모듈 별칭 임포트(import ... as)",
-        regex: /(?:^|\n|;)\s*import\s+(?:subprocess|pty|ctypes|pickle|marshal)\s+as\b/m
+        regex: /(?:^|\n|;)\s*import\s+(?:[^\n;#]*,\s*)?(?:os|importlib|subprocess|pty|ctypes|pickle|marshal)\s+as\b/m
     }
 ];
 
@@ -599,18 +599,18 @@ export class AgentValidator {
             if (isRoot && typeVal !== "object") {
                 errors.push(`${path}.type: 최상위 자료형은 object여야 합니다.`);
             }
-            if ("properties" in raw && typeVal !== "object") {
+            if (Object.hasOwn(raw, "properties") && typeVal !== "object") {
                 errors.push(`${path}.properties: properties는 object 타입에서만 사용할 수 있습니다.`);
             }
-            if ("required" in raw && typeVal !== "object") {
+            if (Object.hasOwn(raw, "required") && typeVal !== "object") {
                 errors.push(`${path}.required: required는 object 타입에서만 사용할 수 있습니다.`);
             }
-            if ("items" in raw && typeVal !== "array") {
+            if (Object.hasOwn(raw, "items") && typeVal !== "array") {
                 errors.push(`${path}.items: items는 array 타입에서만 사용할 수 있습니다.`);
             }
 
             let properties = {};
-            if ("properties" in raw) {
+            if (Object.hasOwn(raw, "properties")) {
                 if (!raw.properties || typeof raw.properties !== "object" || Array.isArray(raw.properties)) {
                     errors.push(`${path}.properties: properties는 JSON 객체여야 합니다.`);
                 } else {
@@ -630,7 +630,7 @@ export class AgentValidator {
                 }
             }
 
-            if ("required" in raw) {
+            if (Object.hasOwn(raw, "required")) {
                 if (!Array.isArray(raw.required)) {
                     errors.push(`${path}.required: required는 필드 이름 배열이어야 합니다.`);
                 } else if (raw.required.length > BACKEND_SCHEMA_LIMITS.MAX_NODES) {
@@ -644,7 +644,7 @@ export class AgentValidator {
                             errors.push(`${path}.required: 중복된 필드 이름('${item}')이 있습니다.`);
                         } else {
                             seen.add(item);
-                            if (!(item in properties)) {
+                            if (!Object.hasOwn(properties, item)) {
                                 errors.push(`${path}.required: required에 지정한 필드('${item}')를 properties에서 찾을 수 없습니다.`);
                             }
                         }
@@ -653,7 +653,7 @@ export class AgentValidator {
             }
 
             if (typeVal === "array") {
-                if (!("items" in raw)) {
+                if (!Object.hasOwn(raw, "items")) {
                     errors.push(`${path}.items: array 타입에는 items가 필요합니다.`);
                 } else {
                     walk(raw.items, `${path}.items`, depth + 1, false);
@@ -769,7 +769,7 @@ export class AgentValidator {
                 if (Array.isArray(val)) {
                     for (const item of val) validateValue(item, currentId, depth + 1);
                 } else if (val && typeof val === "object") {
-                    if ("ref" in val) {
+                    if (Object.hasOwn(val, "ref")) {
                         if (Object.keys(val).length !== 1 || typeof val.ref !== "string") {
                             errors.push("Workflow ref 객체는 단일 문자열 ref 필드만 가질 수 있습니다.");
                         } else {
@@ -1338,29 +1338,35 @@ export class AgentValidator {
         const out = [];
         let inDocstringQuote = null;
 
-        for (const line of lines) {
+        for (let line of lines) {
             if (inDocstringQuote) {
                 const closeIdx = line.indexOf(inDocstringQuote);
                 if (closeIdx !== -1) {
                     inDocstringQuote = null;
-                    out.push(line.slice(closeIdx + 3));
+                    line = line.slice(closeIdx + 3);
                 } else {
                     out.push("");
+                    continue;
                 }
-                continue;
             }
 
             const trimmed = line.trim();
             if (trimmed.startsWith('"""') || trimmed.startsWith("'''")) {
                 const q = trimmed.slice(0, 3);
                 const rest = trimmed.slice(3);
-                if (rest.includes(q)) {
-                    out.push("");
+                const closeIdx = rest.indexOf(q);
+                if (closeIdx !== -1) {
+                    const trailing = rest.slice(closeIdx + 3);
+                    if (!trailing.trim() || trailing.trim().startsWith("#")) {
+                        out.push("");
+                        continue;
+                    }
+                    line = trailing;
                 } else {
                     inDocstringQuote = q;
                     out.push("");
+                    continue;
                 }
-                continue;
             }
 
             // 따옴표 바깥의 # 주석만 제거 (문자열 내 "#tag" 등은 유지)
@@ -1403,18 +1409,29 @@ export class AgentValidator {
     static stripStringLiteralsForCallScan(code = "") {
         if (!code || typeof code !== "string") return "";
         let out = "";
-        let quoteChar = null;
+        let quoteToken = null;
         for (let i = 0; i < code.length; i++) {
             const ch = code[i];
-            if (quoteChar) {
+            if (quoteToken) {
                 if (ch === "\\" && i + 1 < code.length) {
                     i++;
-                } else if (ch === quoteChar) {
-                    out += quoteChar;
-                    quoteChar = null;
+                } else if (quoteToken.length === 3 && code.slice(i, i + 3) === quoteToken) {
+                    out += quoteToken;
+                    i += 2;
+                    quoteToken = null;
+                } else if (quoteToken.length === 1 && ch === quoteToken) {
+                    out += quoteToken;
+                    quoteToken = null;
+                } else if (quoteToken.length === 1 && ch === "\n") {
+                    out += "\n";
+                    quoteToken = null;
                 }
+            } else if (code.slice(i, i + 3) === '"""' || code.slice(i, i + 3) === "'''") {
+                quoteToken = code.slice(i, i + 3);
+                out += quoteToken;
+                i += 2;
             } else if (ch === '"' || ch === "'") {
-                quoteChar = ch;
+                quoteToken = ch;
                 out += ch;
             } else {
                 out += ch;
@@ -1557,19 +1574,39 @@ export class AgentValidator {
         }
 
         // 2. 피클 사태 방지: 비인가 매크로/스크래핑 라이브러리 검출 (CVE-2026-125271 대소문자 정규화)
+        // 2-0. 쉼표 다중 임포트(import a, b as c) 및 from ... import 모듈 목록 정밀 추출
+        const importedModules = new Set();
+        for (const match of callScanCode.matchAll(/(?:^|\n|;)\s*import\s+([^\n;#]+)/gm)) {
+            for (const part of match[1].split(",")) {
+                const modName = part.trim().split(/\s+as\s+/i)[0].trim();
+                if (modName) {
+                    importedModules.add(modName.toLowerCase());
+                    importedModules.add(modName.split(".")[0].toLowerCase());
+                }
+            }
+        }
+        for (const match of callScanCode.matchAll(/(?:^|\n|;)\s*from\s+([A-Za-z0-9_.]+)\s+import\b/gm)) {
+            const modName = match[1].trim();
+            if (modName) {
+                importedModules.add(modName.toLowerCase());
+                importedModules.add(modName.split(".")[0].toLowerCase());
+            }
+        }
+
+        // 2. [KTX 매크로 기사 반영] 비인가 웹 자동화/매크로 라이브러리 검출 (대소문자·다중 임포트 정규화)
         for (const mod of BLOCKED_MACRO_MODULES) {
             const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "mi");
-            if (importRegex.test(callScanCode)) {
+            if (importedModules.has(mod.toLowerCase()) || importRegex.test(callScanCode)) {
                 blockedReasons.push(
                     `[정책 차단 - 기사 사안 반영] 비인가 웹 자동화/매크로 라이브러리('${mod}')는 플랫폼 차단 및 이용약관 위반 위험으로 업로드할 수 없습니다.`
                 );
             }
         }
 
-        // 3. [서버 해킹 기사 반영] 네트워크 공격/포트 스캐닝 모듈 검출 (대소문자 정규화)
+        // 3. [서버 해킹 기사 반영] 네트워크 공격/포트 스캐닝 모듈 검출 (대소문자·다중 임포트 정규화)
         for (const mod of BLOCKED_SECURITY_MODULES) {
             const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${mod}|from\\s+${mod}\\b)`, "mi");
-            if (importRegex.test(callScanCode)) {
+            if (importedModules.has(mod.toLowerCase()) || importRegex.test(callScanCode)) {
                 blockedReasons.push(
                     `[보안 차단 - 해킹 방어] 취약점 탐색 및 원격 접속 라이브러리('${mod}')는 서버 해킹 악용 위험으로 업로드할 수 없습니다.`
                 );
@@ -1596,7 +1633,7 @@ export class AgentValidator {
         for (const mod of BLOCKED_HEAVY_HOSTING_MODULES) {
             const escaped = mod.replace(".", "\\.");
             const importRegex = new RegExp(`(^|\\n|;)\\s*(import\\s+${escaped}|from\\s+${escaped}\\b)`, "m");
-            if (importRegex.test(scanCode)) {
+            if (importedModules.has(mod.toLowerCase()) || importRegex.test(scanCode)) {
                 blockedReasons.push(
                     `[범위 정책 차단] 자체 대형 모델 호스팅 모듈('${mod}')은 제외 범위이며 경량 SLM/표준 연동을 사용해야 합니다.`
                 );
@@ -2151,7 +2188,25 @@ export class AgentValidator {
             inputSchema: toolBinding ? toolBinding.inputSchema : null,
             outputSchema: toolBinding ? toolBinding.outputSchema : null
         }));
-        const packageHash = sha256Hex(JSON.stringify({ id: norm.id, version: norm.version, type: norm.type, codeHash, toolDefinitionHash }));
+        const policyFingerprint = {
+            permissions: norm.permissions,
+            requiresConfirmation: norm.requiresConfirmation,
+            guardrails: norm.guardrails,
+            executionLimits: norm.executionLimits,
+            agentIdentity: norm.agentIdentity,
+            pipelineSteps: agenticBinding ? agenticBinding.pipelineSteps : null,
+            requiredTools: agenticBinding ? agenticBinding.requiredTools : [],
+            mcpServers: agenticBinding ? agenticBinding.mcpServers : [],
+            entrypoint: toolBinding ? toolBinding.entrypoint : null
+        };
+        const packageHash = sha256Hex(JSON.stringify({
+            id: norm.id,
+            version: norm.version,
+            type: norm.type,
+            codeHash,
+            toolDefinitionHash,
+            policyFingerprint
+        }));
 
         return {
             schemaVersion: "2.2.0",
@@ -2225,9 +2280,27 @@ export class AgentValidator {
         if (pkg.integrity.toolDefinitionHash && pkg.integrity.toolDefinitionHash !== expectedToolDefHash) {
             return { valid: false, reason: "도구 정의 해시(toolDefinitionHash) 불일치: 승인 후 설명·프롬프트·스키마 변조(Rug-Pull)가 감지되었습니다." };
         }
+        const expectedPolicyFingerprint = {
+            permissions: pkg.agent.permissions || [],
+            requiresConfirmation: Boolean(pkg.agent.requiresConfirmation),
+            guardrails: pkg.agent.guardrails || null,
+            executionLimits: pkg.agent.executionLimits || null,
+            agentIdentity: pkg.agent.agentIdentity || null,
+            pipelineSteps: pkg.agenticBinding ? (pkg.agenticBinding.pipelineSteps || null) : null,
+            requiredTools: pkg.agenticBinding ? (pkg.agenticBinding.requiredTools || []) : [],
+            mcpServers: pkg.agenticBinding ? (pkg.agenticBinding.mcpServers || []) : [],
+            entrypoint: pkg.toolBinding ? (pkg.toolBinding.entrypoint || null) : null
+        };
         const expectedPkgHash = sha256Hex(JSON.stringify(
             pkg.integrity.toolDefinitionHash
-                ? { id: pkg.agent.id, version: pkg.agent.version, type: pkg.packageType, codeHash: expectedCodeHash, toolDefinitionHash: expectedToolDefHash }
+                ? {
+                    id: pkg.agent.id,
+                    version: pkg.agent.version,
+                    type: pkg.packageType,
+                    codeHash: expectedCodeHash,
+                    toolDefinitionHash: expectedToolDefHash,
+                    policyFingerprint: expectedPolicyFingerprint
+                }
                 : { id: pkg.agent.id, version: pkg.agent.version, type: pkg.packageType, codeHash: expectedCodeHash }
         ));
         if (pkg.integrity.packageHash !== expectedPkgHash) {

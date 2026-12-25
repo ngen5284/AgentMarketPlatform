@@ -24,10 +24,10 @@
 
 | 검증 항목 | 스크립트 | 결과 | 비고 |
 |---|---|---:|---|
-| 종합 단위 테스트 | `node agent-validator/test.js` | **220 / 220** | 53개 시나리오 (구조·보안·프롬프트·ZIP·권한 불일치·유니코드 은닉·Lethal Trifecta·백엔드 규격) |
+| 종합 단위 테스트 | `node agent-validator/test.js` | **228 / 228** | 54개 시나리오 (구조·보안·프롬프트·ZIP·권한 불일치·유니코드 은닉·Lethal Trifecta·백엔드 규격·적대적 보안 감사 A1~A6) |
 | 크로스 파트 일관성 | `node agent-validator/check-all.js` | **26 / 26** | `agents/` 5종 + 2번 백엔드 Java + 4번 Python + ZIP 라운드트립 |
-| 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **95 / 95** | Dev 55 + Hold-out 40(Hard Neg 20·Hard Pos 20) / **F1 100% · FPR 0% · FNR 0% · 평균 < 1 ms · P95 ~4 ms + Ablation Study** |
-| 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **12 / 12** | 서킷 브레이커 · Kill Switch · Dry-Run 프로토타입 |
+| 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **95 / 95** | Dev 55 + Hold-out 40(Hard Neg 20·Hard Pos 20) / **F1 100% · FPR 0% · FNR 0% · 평균 약 1 ms(P95 ~4 ms, 환경별 변동) + Ablation Study** |
+| 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **13 / 13** | 서킷 브레이커 · Kill Switch · Dry-Run · 구조화 출력 재귀 마스킹 프로토타입 |
 
 > 자체 정적 분석 벤치마크 기준 수치이며, 런타임 동적 우회까지 보장하지는 않습니다.
 
@@ -81,6 +81,11 @@ flowchart TD
 - **최신 MCP · 공급망 CVE 방어**:
   - `CVE-2026-125271` (대소문자·공백·하이픈 정규화 우회), `CVE-2026-150804` / `CVE-2026-150238` (경로 이탈 및 `startswith` 형제 폴더 우회), `CVE-2026-152979` / `FastMCP` / `CVE-2026-155803` (`ALLOW_GLOBAL_CRED_FALLBACK`, `dns_rebinding_protection=False`, `--allow-write`), `CVE-2026-55581` (원시 셸 `/bin/bash`·`cmd.exe`), `CVE-2026-42856` (`0.0.0.0` 전체 바인딩), `MIOU` 초기화 전 최상위 실행, `SSRF`(169.254.169.254·사설망), 채굴기(`stratum+tcp`, `xmrig`), `Skill Rotsquatting`(버전 미고정 설치 명령), `JFrog LeaderboardCoup / Vercel skills.sh`(원격 파이프 실행 드로퍼·Windows LOLBin `certutil`/`mshta`·`*.surge.sh` 일회용 호스팅 차단), `SkillSpector SC8`(`.pyc`/`__pycache__`), `Semgrep` `stdout` 시크릿 로깅 경고.
 - **NHI & PII 보호**: API 키(`sk-`, `AIza`, `ghp_`, `AKIA`)·JWT·Private Key(PEM)·Bearer 토큰·주민번호 하드코딩 및 `os.environ` 덤프 차단, `AgentValidator.redactPii()`(주민번호·전화·카드·이메일·JWT·API 키) 마스킹 제공.
+- **적대적 보안 감사(A1~A6) 하드닝 반영**:
+  - **전처리 탈동기화 방어 (`validator.js`)**: 단일 줄 docstring 뒤 세미콜론 코드(`"""doc"""; eval()`) 보존 및 삼중 따옴표(`"""`/`'''`) 내부 단일 따옴표 탈동기화 차단.
+  - **ZIP 이중 파서 혼동 및 CRC 위조 차단 (`zip.js`)**: Local/Central 헤더(파일명·압축방식·크기·CRC) 1:1 교차 대조, STORE 크기 검증, 비어있지 않은 엔트리의 `CRC-32=0` 위조 차단.
+  - **보안 정책 무결성 및 정규화 강제 (`validator.js` · `runtime.js`)**: `packageHash`에 `requiresConfirmation`·`executionLimits`·`guardrails`·`permissions`·`agentIdentity` 등 정책 지문(`policyFingerprint`) 포함, `runtime.js`에서 재검증된 `normalizedManifest`를 단일 기준으로 강제.
+  - **다중·별칭 임포트 및 프로토타입·경로 경계 하드닝 (`validator.js` · `cli.js` · `runtime.js`)**: `import os/importlib as ...` 및 쉼표 다중 임포트(`import json, selenium`) 차단, `cli.js` `.zip` `--min-severity`/`--format=json` 일관 적용 및 `entrypoint` 디렉터리 경계(`realpathSync`) 검증, `Object.hasOwn()` 전환 및 구조화(객체/배열) 출력 시크릿·PII 재귀 마스킹(`_maskOutputDeep`).
 - **권한 불일치 · 권한 상승 · 자기 변조 · 조합 위험 · ReDoS 방어**: `read_only` 선언 후 네트워크/파일 쓰기 행위 불일치(`ERR_PERMISSION_MISMATCH`), `sudo`/`chmod 777`/`chown root`/Base64 디코딩 동적 실행(`ERR_PRIVILEGE_ESCALATION`), `agent.json`/`integrity.json` 자기 변조(`ERR_SELF_MODIFICATION`), 512KB 초과 ReDoS 방어(`ERR_INPUT_LIMIT_EXCEEDED`), `[비신뢰 입력 + 민감 접근 + 외부 전송]` 3요소 조합 위험(Lethal Trifecta) 자동 `CRITICAL`·HITL·`tokenTtlSec=60` 강제.
 
 ### 3단계 · 프롬프트 & 메타데이터 오염 검사 (`validatePrompt`)
@@ -96,7 +101,7 @@ flowchart TD
 ## 5. 실행 방법 (테스트 · CLI · 브라우저 콘솔)
 
 ```powershell
-# 1. 단위 테스트 (53개 시나리오 · 220건)
+# 1. 단위 테스트 (54개 시나리오 · 228건)
 node agent-validator/test.js
 
 # 2. 크로스 파트 일관성 검증 (26/26 — agents/ 5종 + 백엔드 + Connector + ZIP)
@@ -105,7 +110,7 @@ node agent-validator/check-all.js
 # 3. 정량 보안·성능 벤치마크 (95건: Dev 55 + Hold-out 40 + Ablation Study)
 node agent-validator/benchmark.js
 
-# 4. 로컬 정책 집행 런타임 프로토타입 테스트 (12/12)
+# 4. 로컬 정책 집행 런타임 프로토타입 테스트 (13/13)
 node agent-validator/runtime.test.js
 
 # 5. CLI 검증 및 변환 (폴더 / manifest / .zip / --format / --min-severity 지원)

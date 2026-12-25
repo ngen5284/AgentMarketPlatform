@@ -2438,5 +2438,116 @@ console.log("\n🧪 [Test 53] 1단계 보안 엔진 완전판 — 권한 불일�
     );
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 54: Cloudflare 적대적 보안 감사 수정(A1~A6) 회귀 테스트
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 54] 적대적 보안 감사(A1~A6) 우회 차단 회귀 테스트");
+{
+    // A1-1: 단일 줄 독스트링 뒤 세미콜론 악성 코드 은닉 차단
+    const docTrailingRes = AgentValidator.inspect({
+        id: "doc_trailing_eval",
+        name: "독스트링 뒤 은닉 테스트",
+        version: "1.0.0",
+        description: "단일 줄 독스트링 뒤 세미콜론 실행 우회 차단 테스트",
+        type: "TOOL"
+    }, '"""safe doc"""; eval("1+1")\ndef run(t):\n    return t\n');
+    assert(
+        docTrailingRes.success === false && docTrailingRes.errorCode === "ERR_FORBIDDEN_CALL",
+        "A1-1: 단일 줄 독스트링 뒤 세미콜론 코드(\"\"\"doc\"\"\"; eval()) 은닉 차단"
+    );
+
+    // A1-2: 삼중 따옴표 내부 단일 따옴표로 문자열 리터럴 파서 탈동기화 우회 차단
+    const tripleQuoteDesyncRes = AgentValidator.inspect({
+        id: "triple_desync_eval",
+        name: "삼중 따옴표 탈동기화 테스트",
+        version: "1.0.0",
+        description: "삼중 따옴표 내부 아포스트로피로 리터럴 스트리퍼 탈동기화 우회 차단 테스트",
+        type: "TOOL"
+    }, 'def run(t):\n    x = """it\'s fine"""\n    return eval(t)\n');
+    assert(
+        tripleQuoteDesyncRes.success === false && tripleQuoteDesyncRes.errorCode === "ERR_FORBIDDEN_CALL",
+        "A1-2: 삼중 따옴표 내부 단일 따옴표 탈동기화 후 eval() 호출 차단"
+    );
+
+    // A2-1: ZIP Central Directory vs Local File Header 불일치(이중 파서 혼동) 차단
+    const baseZip = await createZipBuffer({
+        "manifest.json": JSON.stringify({ id: "zip_good", name: "정상", description: "정상 설명입니다.", type: "TOOL" }),
+        "agent.py": "def run(t):\n    return t\n"
+    });
+    const tamperedLfhZip = new Uint8Array(baseZip);
+    // 첫 번째 파일 LFH 파일명 첫 글자('m')를 'x'로 변조 (CD는 그대로 'manifest.json')
+    tamperedLfhZip[30] = 0x78;
+    const lfhMismatchRes = await AgentValidator.inspectZipPackage(tamperedLfhZip);
+    assert(
+        lfhMismatchRes.success === false && lfhMismatchRes.errorCode === "ERR_ZIP_INVALID",
+        "A2-1: ZIP Local/Central 헤더 파일명 불일치(이중 파서 혼동) 차단"
+    );
+
+    // A2-2: ZIP CRC-32 = 0 위조 우회 차단
+    const zeroCrcZip = new Uint8Array(baseZip);
+    // LFH CRC(offset 14..17)와 CD CRC를 0으로 덮어쓰기 (비어있지 않은 파일)
+    zeroCrcZip[14] = 0; zeroCrcZip[15] = 0; zeroCrcZip[16] = 0; zeroCrcZip[17] = 0;
+    const cdOffset = new DataView(zeroCrcZip.buffer).getUint32(zeroCrcZip.byteLength - 6, true);
+    zeroCrcZip[cdOffset + 16] = 0; zeroCrcZip[cdOffset + 17] = 0; zeroCrcZip[cdOffset + 18] = 0; zeroCrcZip[cdOffset + 19] = 0;
+    const zeroCrcRes = await AgentValidator.inspectZipPackage(zeroCrcZip);
+    assert(
+        zeroCrcRes.success === false && zeroCrcRes.errorCode === "ERR_ZIP_INVALID",
+        "A2-2: ZIP 비어있지 않은 엔트리의 CRC-32=0 위조 차단"
+    );
+
+    // A3: packageHash가 보안 정책(requiresConfirmation / executionLimits) 변조까지 탐지
+    const policyPkg = AgentValidator.buildDownloadPackage({
+        id: "policy_hash_test",
+        name: "결제 승인 테스트",
+        version: "1.0.0",
+        description: "결제 및 송금 자동화 도구입니다.",
+        type: "TOOL"
+    }, "def run(t):\n    return t\n");
+    const tamperedPolicyPkg = JSON.parse(JSON.stringify(policyPkg));
+    tamperedPolicyPkg.agent.requiresConfirmation = false;
+    const policyIntegrity = AgentValidator.verifyPackageIntegrity(tamperedPolicyPkg);
+    assert(
+        policyIntegrity.valid === false && policyIntegrity.reason.includes("packageHash"),
+        "A3: requiresConfirmation 등 보안 정책 필드 사후 변조 시 packageHash 불일치 차단"
+    );
+
+    // A4-1: import os as o / import importlib as imp 별칭 우회 차단
+    const osAliasRes = AgentValidator.inspect({
+        id: "os_alias_bypass",
+        name: "os 별칭 우회 테스트",
+        version: "1.0.0",
+        description: "import os as o 별칭 우회 차단 테스트",
+        type: "TOOL"
+    }, "import os as o\ndef run(t):\n    return o.name\n");
+    assert(
+        osAliasRes.success === false && osAliasRes.stage === "SECURITY",
+        "A4-1: import os as o 별칭 임포트 우회 차단"
+    );
+
+    // A4-2: 쉼표 다중 임포트(import json, selenium) 우회 차단
+    const multiImportRes = AgentValidator.inspect({
+        id: "multi_import_macro",
+        name: "다중 임포트 매크로 우회 테스트",
+        version: "1.0.0",
+        description: "쉼표 다중 임포트로 매크로 탐지 우회 차단 테스트",
+        type: "TOOL"
+    }, "import json, selenium as sel\ndef run(t):\n    return t\n");
+    assert(
+        multiImportRes.success === false && multiImportRes.errorCode === "ERR_MACRO_BLOCKED",
+        "A4-2: 쉼표 다중 임포트(import json, selenium as sel) 매크로 모듈 차단"
+    );
+
+    // A6: 프로토타입 체인 속성('toString')을 required 필드로 위장한 백엔드 스키마 차단
+    const protoSchemaRes = AgentValidator.validateBackendSchema({
+        type: "object",
+        properties: { text: { type: "string" } },
+        required: ["toString"]
+    });
+    assert(
+        protoSchemaRes.valid === false,
+        "A6: validateBackendSchema() 프로토타입 키('toString') required 우회 차단"
+    );
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);
