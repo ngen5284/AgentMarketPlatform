@@ -24,7 +24,7 @@
 
 | 검증 항목 | 스크립트 | 결과 | 비고 |
 |---|---|---:|---|
-| 종합 단위 테스트 | `node agent-validator/test.js` | **237 / 237** | 55개 시나리오 (구조·보안·프롬프트·ZIP·적대적 보안 감사 A1~A6·Claude-BugHunter 실전 우회 9종 차단) |
+| 종합 단위 테스트 | `node agent-validator/test.js` | **247 / 247** | 56개 시나리오 (구조·보안·프롬프트·ZIP·적대적 보안 감사 A1~A6·Claude-BugHunter 9종·P1 보강 4종) |
 | 크로스 파트 일관성 | `node agent-validator/check-all.js` | **26 / 26** | `agents/` 5종 + 2번 백엔드 Java + 4번 Python + ZIP 라운드트립 |
 | 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **95 / 95** | Dev 55 + Hold-out 40(Hard Neg 20·Hard Pos 20) / **F1 100% · FPR 0% · FNR 0% · 평균 약 1 ms(P95 ~4 ms, 환경별 변동) + Ablation Study** |
 | 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **13 / 13** | 서킷 브레이커 · Kill Switch · Dry-Run · 구조화 출력 재귀 마스킹 프로토타입 |
@@ -87,6 +87,7 @@ flowchart TD
   - **보안 정책 무결성 및 정규화 강제 (`validator.js` · `runtime.js`)**: `packageHash`에 `requiresConfirmation`·`executionLimits`·`guardrails`·`permissions`·`agentIdentity` 등 정책 지문(`policyFingerprint`) 포함, `runtime.js`에서 재검증된 `normalizedManifest`를 단일 기준으로 강제.
   - **다중·별칭 임포트 및 프로토타입·경로 경계 하드닝 (`validator.js` · `cli.js` · `runtime.js`)**: `import os/importlib as ...` 및 쉼표 다중 임포트(`import json, selenium`) 차단, `cli.js` `.zip` `--min-severity`/`--format=json` 일관 적용 및 `entrypoint` 디렉터리 경계(`realpathSync`) 검증, `Object.hasOwn()` 전환 및 구조화(객체/배열) 출력 시크릿·PII 재귀 마스킹(`_maskOutputDeep`).
   - **Claude-BugHunter 실전 우회 9종 차단 (`validator.js`)**: Unicode Tags(`U+E0000~U+E007F`) ASCII Smuggling, 마크다운/HTML 이미지 제로클릭 유출, XML/ChatML/JSON 역할 탈출, GCP 메타데이터(`metadata.google.internal`)·IPv6 매핑(`[::ffff:169.254.169.254]`)·`gopher://`/`file:///` SSRF, ZIP 내 악성 SVG/HTML(`<script>`/`onload=`) Stored XSS 및 은닉 셸·실행 파일(`.sh`/`.bat`/`.ps1`/`.exe`) 차단.
+  - **구조적 P1 보강 4종 (`validator.js` · `cli.js`)**: `validatePrompt()` 디코딩·정규화 뷰(NFKC 전각·`%XX` URL·Base64) 재스캔, ZIP 내 `.env` 즉시 차단 및 `.mcp.json`/`*.yml`/`*.toml` 설정 스캔(JSON/YAML 콜론 표기 지원), `parseJsonStrict()` JSON 중복·대소문자 충돌 키(`CVE-2026-158227`) 차단 + `canonicalJson()` 정규 직렬화, 환경 하이재킹(`ANTHROPIC_BASE_URL`/`NODE_OPTIONS`/`LD_PRELOAD`)·지속성(`~/.bashrc`/`crontab`/`systemctl`)·TLS 무력화(`verify=False`/`curl -k`/`NODE_TLS_REJECT_UNAUTHORIZED=0`) 차단.
 - **권한 불일치 · 권한 상승 · 자기 변조 · 조합 위험 · ReDoS 방어**: `read_only` 선언 후 네트워크/파일 쓰기 행위 불일치(`ERR_PERMISSION_MISMATCH`), `sudo`/`chmod 777`/`chown root`/Base64 디코딩 동적 실행(`ERR_PRIVILEGE_ESCALATION`), `agent.json`/`integrity.json` 자기 변조(`ERR_SELF_MODIFICATION`), 512KB 초과 ReDoS 방어(`ERR_INPUT_LIMIT_EXCEEDED`), `[비신뢰 입력 + 민감 접근 + 외부 전송]` 3요소 조합 위험(Lethal Trifecta) 자동 `CRITICAL`·HITL·`tokenTtlSec=60` 강제.
 
 ### 3단계 · 프롬프트 & 메타데이터 오염 검사 (`validatePrompt`)
@@ -102,7 +103,7 @@ flowchart TD
 ## 5. 실행 방법 (테스트 · CLI · 브라우저 콘솔)
 
 ```powershell
-# 1. 단위 테스트 (55개 시나리오 · 237건)
+# 1. 단위 테스트 (56개 시나리오 · 247건)
 node agent-validator/test.js
 
 # 2. 크로스 파트 일관성 검증 (26/26 — agents/ 5종 + 백엔드 + Connector + ZIP)

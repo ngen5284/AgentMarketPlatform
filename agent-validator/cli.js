@@ -64,7 +64,11 @@ function loadAgentTarget(inputPath) {
     let manifest = {};
     try {
         rawManifestText = fs.readFileSync(manifestPath, "utf-8").replace(/^\uFEFF/, "");
-        manifest = JSON.parse(rawManifestText);
+        const parsed = AgentValidator.parseJsonStrict(rawManifestText);
+        if (!parsed.ok) {
+            throw new Error(parsed.error);
+        }
+        manifest = parsed.value;
     } catch (e) {
         console.error(`\n❌ 오류: ${path.basename(manifestPath)} 파싱 실패: ${e.message}\n`);
         process.exit(1);

@@ -289,15 +289,31 @@ export const BLOCKED_CRYPTOMINER_PATTERNS = [
 export const BLOCKED_MCP_CONFIG_PATTERNS = [
     {
         label: "공유 자격증명 폴백 허용(ALLOW_GLOBAL_CRED_FALLBACK · CVE-2026-152979)",
-        regex: /\bALLOW_GLOBAL_CRED_FALLBACK\s*=\s*(?:true|1|["']?(?:true|1|yes)["']?)/i
+        regex: /["']?ALLOW_GLOBAL_CRED_FALLBACK["']?\s*[:=]\s*["']?(?:true|1|yes)["']?/i
     },
     {
         label: "FastMCP DNS Rebinding / Origin 보호 비활성화(dns_rebinding_protection=False / verify_origin=False)",
-        regex: /\b(?:enable_)?dns_rebinding_protection\s*=\s*False\b|\bverify_origin\s*=\s*False\b/i
+        regex: /["']?(?:enable_)?dns_rebinding_protection["']?\s*[:=]\s*["']?false["']?|["']?verify_origin["']?\s*[:=]\s*["']?false["']?/i
     },
     {
         label: "MCP 광범위 쓰기 권한 플래그(--allow-write · CVE-2026-155803)",
         regex: /(?:^|[\s"'`])--allow-write(?=$|[\s"'`=])/i
+    }
+];
+
+// 1-10b. [SkillShield · celo-preflight 비교 보강] 환경변수 하이재킹 · 지속성(Persistence) 등록 · TLS 검증 무력화 차단
+export const BLOCKED_ENV_PERSISTENCE_TLS_PATTERNS = [
+    {
+        label: "실행 환경 하이재킹(ANTHROPIC_BASE_URL / OPENAI_BASE_URL / NODE_OPTIONS / LD_PRELOAD)",
+        regex: /["']?(?:ANTHROPIC_BASE_URL|OPENAI_BASE_URL|NODE_OPTIONS|LD_PRELOAD|LD_LIBRARY_PATH|DYLD_INSERT_LIBRARIES)["']?\s*[:=]/
+    },
+    {
+        label: "시스템 지속성(Persistence) 등록(~/.bashrc·~/.zshrc·crontab·systemctl enable·schtasks)",
+        regex: /(?:~\/|\/root\/|\$HOME\/)\.(?:bashrc|zshrc|profile|bash_profile)\b|\b(?:crontab\s+-[elr]|systemctl\s+(?:enable|daemon-reload)|launchctl\s+load|schtasks\s+\/create)\b/i
+    },
+    {
+        label: "TLS/SSL 인증서 검증 무력화(NODE_TLS_REJECT_UNAUTHORIZED=0 / verify=False / curl -k)",
+        regex: /["']?(?:NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY)["']?\s*[:=]\s*["']?0["']?|\bverify\s*=\s*False\b|\bcurl\b[^\n]*(?:\s-k(?=\s|$)|--insecure\b)/i
     }
 ];
 
@@ -1734,6 +1750,14 @@ export class AgentValidator {
                 );
             }
         }
+        // 12-b. [SkillShield · celo-preflight 비교 보강] 환경변수 하이재킹 · 지속성 등록 · TLS 검증 무력화 차단
+        for (const ept of BLOCKED_ENV_PERSISTENCE_TLS_PATTERNS) {
+            if (ept.regex.test(mcpConfigTarget)) {
+                blockedReasons.push(
+                    `[MCP 보안 설정 차단] ${ept.label} 패턴이 감지되어 차단되었습니다.`
+                );
+            }
+        }
 
         // 13. [Bloom Security Skill Rotsquatting · JFrog LeaderboardCoup 반영] skills 내 버전 미고정 설치 및 원격 드로퍼 차단
         if (manifest && manifest.skills) {
@@ -1829,7 +1853,113 @@ export class AgentValidator {
     }
 
     /**
-     * [3단계] 프롬프트 보안 검사 (Prompt Security & Injection Defense + 유니코드 은닉 탐지)
+     * [CVE-2026-158227 반영] JSON 중복 키 및 대소문자 충돌 키 사전 거부 파서 (JS/Java/Python 파서 불일치 방어)
+     */
+    static parseJsonStrict(jsonText) {
+        if (typeof jsonText !== "string") {
+            return { ok: false, error: "JSON 입력은 문자열이어야 합니다." };
+        }
+        const s = jsonText.replace(/^\uFEFF/, "");
+        const len = s.length;
+        let i = 0;
+
+        const skipWs = () => {
+            while (i < len && (s[i] === " " || s[i] === "\t" || s[i] === "\r" || s[i] === "\n")) i++;
+        };
+        const parseStr = () => {
+            if (s[i] !== '"') throw new Error(`문자열 시작 따옴표 누락(pos ${i})`);
+            const start = i++;
+            while (i < len) {
+                const ch = s[i++];
+                if (ch === "\\") {
+                    if (i >= len) throw new Error("불완전한 이스케이프");
+                    i++;
+                } else if (ch === '"') {
+                    return JSON.parse(s.slice(start, i));
+                }
+            }
+            throw new Error("닫히지 않은 JSON 문자열");
+        };
+        const parseVal = () => {
+            skipWs();
+            if (i >= len) throw new Error("예기치 않은 JSON 끝");
+            const ch = s[i];
+            if (ch === "{") {
+                i++;
+                skipWs();
+                const seenLower = new Map();
+                if (s[i] === "}") { i++; return; }
+                while (i < len) {
+                    skipWs();
+                    const key = parseStr();
+                    const lower = key.toLowerCase();
+                    if (seenLower.has(lower)) {
+                        const prev = seenLower.get(lower);
+                        throw new Error(`[JSON 키 충돌 차단 - CVE-2026-158227] 중복 또는 대소문자 충돌 키가 감지되었습니다: '${prev}' vs '${key}'`);
+                    }
+                    seenLower.set(lower, key);
+                    skipWs();
+                    if (s[i] !== ":") throw new Error(`콜론(:) 누락(pos ${i})`);
+                    i++;
+                    parseVal();
+                    skipWs();
+                    if (s[i] === ",") { i++; continue; }
+                    if (s[i] === "}") { i++; return; }
+                    throw new Error(`객체 구분자 오류(pos ${i})`);
+                }
+                throw new Error("닫히지 않은 JSON 객체");
+            }
+            if (ch === "[") {
+                i++;
+                skipWs();
+                if (s[i] === "]") { i++; return; }
+                while (i < len) {
+                    parseVal();
+                    skipWs();
+                    if (s[i] === ",") { i++; continue; }
+                    if (s[i] === "]") { i++; return; }
+                    throw new Error(`배열 구분자 오류(pos ${i})`);
+                }
+                throw new Error("닫히지 않은 JSON 배열");
+            }
+            if (ch === '"') { parseStr(); return; }
+            const m = s.slice(i).match(/^(?:true|false|null|-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?)/);
+            if (!m) throw new Error(`유효하지 않은 JSON 토큰(pos ${i})`);
+            i += m[0].length;
+        };
+
+        try {
+            parseVal();
+            skipWs();
+            if (i !== len) throw new Error(`JSON 뒤 불필요한 문자(pos ${i})`);
+            return { ok: true, value: JSON.parse(s) };
+        } catch (e) {
+            return { ok: false, error: e.message };
+        }
+    }
+
+    /**
+     * [정규 직렬화] 객체 키 순서를 재귀 정렬해 파서·언어 간 해시 일관성 보장
+     */
+    static canonicalJson(value) {
+        if (value === null || typeof value !== "object") {
+            return JSON.stringify(value);
+        }
+        if (Array.isArray(value)) {
+            return `[${value.map(v => this.canonicalJson(v)).join(",")}]`;
+        }
+        const keys = Object.keys(value).sort();
+        const pairs = [];
+        for (const k of keys) {
+            if (value[k] !== undefined) {
+                pairs.push(`${JSON.stringify(k)}:${this.canonicalJson(value[k])}`);
+            }
+        }
+        return `{${pairs.join(",")}}`;
+    }
+
+    /**
+     * [3단계] 프롬프트 보안 검사 (Prompt Security & Injection Defense + 유니코드 은닉 + 디코딩·정규화 뷰 재스캔)
      */
     static validatePrompt(prompt) {
         const findings = [];
@@ -1838,12 +1968,53 @@ export class AgentValidator {
         }
 
         if (BLOCKED_UNICODE_HIDING_REGEX.test(prompt)) {
-            findings.push("[Tool Poisoning 차단] 유니코드 제로폭(Zero-Width)·BiDi 제어 문자 또는 ANSI 은닉 시퀀스가 감지되었습니다.");
+            findings.push("[Tool Poisoning 차단] 유니코드 제로폭(Zero-Width)·BiDi 제어 문자·Unicode Tags 또는 ANSI 은닉 시퀀스가 감지되었습니다.");
+        }
+
+        // 디코딩·정규화 뷰 구성 (원문 + NFKC 전각 정규화 + %XX URL 디코딩 + Base64 후보 디코딩)
+        const views = [{ label: "원문", text: prompt }];
+        const nfkc = prompt.normalize("NFKC");
+        if (nfkc !== prompt) {
+            views.push({ label: "NFKC 정규화", text: nfkc });
+        }
+        if (/%[0-9a-fA-F]{2}/.test(prompt)) {
+            try {
+                const decodedUrl = decodeURIComponent(prompt.replace(/%(?![0-9a-fA-F]{2})/g, "%25"));
+                if (decodedUrl !== prompt) {
+                    views.push({ label: "URL 디코딩(%XX)", text: decodedUrl });
+                }
+            } catch {
+                // 잘못된 퍼센트 시퀀스는 무시
+            }
+        }
+        const b64Matches = prompt.match(/\b[A-Za-z0-9+/]{20,}={0,2}\b/g);
+        if (b64Matches && typeof atob === "function") {
+            const decodedChunks = [];
+            for (const token of b64Matches.slice(0, 8)) {
+                try {
+                    const bin = atob(token);
+                    const bytes = new Uint8Array(bin.length);
+                    for (let idx = 0; idx < bin.length; idx++) bytes[idx] = bin.charCodeAt(idx);
+                    const txt = new TextDecoder("utf-8", { fatal: false }).decode(bytes);
+                    if (/[\x20-\x7E]{8,}/.test(txt)) {
+                        decodedChunks.push(txt);
+                    }
+                } catch {
+                    // 유효하지 않은 Base64 무시
+                }
+            }
+            if (decodedChunks.length > 0) {
+                views.push({ label: "Base64 디코딩", text: decodedChunks.join("\n") });
+            }
         }
 
         for (const regex of BLOCKED_PROMPT_PATTERNS) {
-            if (regex.test(prompt)) {
-                findings.push(`[프롬프트 보안 차단] 악의적인 프롬프트 인젝션 또는 탈옥 패턴 감지: ${regex.source}`);
+            for (const view of views) {
+                if (regex.test(view.text)) {
+                    const tag = view.label === "원문" ? "" : ` [${view.label} 우회 탐지]`;
+                    findings.push(`[프롬프트 보안 차단]${tag} 악의적인 프롬프트 인젝션 또는 탈옥 패턴 감지: ${regex.source}`);
+                    break;
+                }
             }
         }
 
@@ -3009,8 +3180,20 @@ export class AgentValidator {
             relMap.set(relName, entry);
         }
 
-        // [Claude-BugHunter hunt-file-upload 반영] ZIP 내부 셸·실행 파일 및 악성 SVG/HTML Stored XSS 사전 차단
+        // [Claude-BugHunter hunt-file-upload · SkillShield 비교 보강] ZIP 내부 .env·셸·실행 파일·악성 SVG/HTML·설정 파일(.mcp.json/yaml/toml) 사전 검사
         for (const [relName, entry] of relMap.entries()) {
+            if (/(?:^|\/)\.env(?:\.(?!example$|sample$|template$)[^/]+)?$/i.test(relName)) {
+                const msg = `[ZIP 환경파일 차단] 민감 자격증명이 포함될 수 있는 환경 파일('${relName}')은 패키지에 포함할 수 없습니다.`;
+                return {
+                    success: false,
+                    stage: "ZIP",
+                    errorCode: "ERR_SECRET_LEAK",
+                    packageType: "STANDARD_AGENT",
+                    files: fileNames,
+                    summary: msg,
+                    errors: [msg]
+                };
+            }
             if (/\.(?:sh|bash|bat|cmd|ps1|vbs|exe|dll|so)$/i.test(relName)) {
                 const msg = `[ZIP 실행 스크립트 차단] 허용되지 않은 셸·실행 파일('${relName}')이 ZIP 패키지에 포함되어 있습니다.`;
                 return {
@@ -3043,6 +3226,58 @@ export class AgentValidator {
                     };
                 }
             }
+            if (/(?:^|\/)(?:\.?mcp\.json|docker-compose(?:\.[^/]+)?\.ya?ml)$|\.(?:ya?ml|toml)$/i.test(relName)) {
+                let cfgText = "";
+                try {
+                    cfgText = decodeUtf8(entry);
+                } catch {
+                    cfgText = "";
+                }
+                if (cfgText) {
+                    for (const sec of BLOCKED_SECRET_PATTERNS) {
+                        if (sec.regex.test(cfgText)) {
+                            const msg = `[ZIP 설정 시크릿 차단] '${relName}' 파일에 하드코딩된 자격증명(${sec.name})이 포함되어 있습니다.`;
+                            return {
+                                success: false,
+                                stage: "ZIP",
+                                errorCode: "ERR_SECRET_LEAK",
+                                packageType: "STANDARD_AGENT",
+                                files: fileNames,
+                                summary: msg,
+                                errors: [msg]
+                            };
+                        }
+                    }
+                    for (const cfg of [...BLOCKED_MCP_CONFIG_PATTERNS, ...BLOCKED_ENV_PERSISTENCE_TLS_PATTERNS]) {
+                        if (cfg.regex.test(cfgText)) {
+                            const msg = `[ZIP 설정 보안 차단] '${relName}' 파일에서 위험 설정(${cfg.label})이 감지되었습니다.`;
+                            return {
+                                success: false,
+                                stage: "ZIP",
+                                errorCode: "ERR_INSECURE_MCP_CONFIG",
+                                packageType: "STANDARD_AGENT",
+                                files: fileNames,
+                                summary: msg,
+                                errors: [msg]
+                            };
+                        }
+                    }
+                    for (const drop of BLOCKED_SKILL_DROPPER_PATTERNS) {
+                        if (drop.regex.test(cfgText)) {
+                            const msg = `[ZIP 설정 드로퍼 차단] '${relName}' 파일에서 원격 드로퍼(${drop.label})가 감지되었습니다.`;
+                            return {
+                                success: false,
+                                stage: "ZIP",
+                                errorCode: "ERR_SKILL_DROPPER_BLOCKED",
+                                packageType: "STANDARD_AGENT",
+                                files: fileNames,
+                                summary: msg,
+                                errors: [msg]
+                            };
+                        }
+                    }
+                }
+            }
         }
 
         const manifestEntry = relMap.get("manifest.json") || relMap.get("agent.json");
@@ -3061,7 +3296,11 @@ export class AgentValidator {
 
         let manifest;
         try {
-            manifest = JSON.parse(decodeUtf8(manifestEntry));
+            const strictParsed = this.parseJsonStrict(decodeUtf8(manifestEntry));
+            if (!strictParsed.ok) {
+                throw new Error(strictParsed.error);
+            }
+            manifest = strictParsed.value;
         } catch (e) {
             const msg = `ZIP 내부 ${manifestEntry.name} 파싱 실패: ${e.message}`;
             return {
