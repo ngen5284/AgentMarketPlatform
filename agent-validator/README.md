@@ -15,8 +15,9 @@
 - **Zero-Dependency Node / Browser 공용**: 외부 npm 패키지 없이 순수 JavaScript(Web Streams `DecompressionStream` + 순수 JS SHA-256/CRC-32)로 동작해 CLI, CI, 브라우저 시연 콘솔, 웹 프론트엔드 어디서든 동일하게 실행됩니다.
 - **타 파트 규격 정합성 보장**: 2번 백엔드(`AgentSchemaValidationService`, `BrowserPackageValidationService`) 및 4번 로컬 Connector(`security.py`, `integrity.py`, `agent_manager.py`)와 규칙·상수를 자동 대조(`check-all.js`)합니다.
 
-> **현재 구현 범위 안내**  
-> `Kill Switch`, `agentIdentity`, `requiresConfirmation`(HITL), `Dry-Run`/롤백, 서킷 브레이커, `sandboxRequired`, `sensitiveDataFlag` 등은 현재 검증 엔진이 표준 패키지에 기록하는 **정책 설정값**입니다. `runtime.js`는 로컬 정책 집행 프로토타입이며, 웹(1번)·백엔드(2번)·Connector(4번) 실행 경로에서의 직접 호출 및 강제 집행 연동은 남은 통합 과제입니다.
+> **현재 구현 범위 및 경계 안내**  
+> - **브라우저 런타임 실행 제외 vs `Browser Package 1.0` 경계**: 본 플랫폼은 브라우저 내에서 AI 모델·에이전트를 직접 실행하지 않습니다. `validateBrowserPackage()` / `--browser-package` 기능은 2번 백엔드가 정의한 경량 JSON 워크플로우 ZIP 규격의 **정적 형식·프롬프트 보안 검사 전용**입니다.  
+> - **정적 정책 설정값 vs 런타임 실강제**: `Kill Switch`, `agentIdentity`, `requiresConfirmation`(HITL), `Dry-Run`/롤백, 서킷 브레이커, `sandboxRequired`, `sensitiveDataFlag` 등은 현재 검증 엔진이 표준 패키지에 기록하는 **정적 정책 설정값**입니다. `runtime.js`는 로컬 정책 집행 프로토타입이며, 웹(1번)·백엔드(2번)·Connector(4번) 실행 경로에서의 직접 호출 및 강제 집행 연동은 남은 통합 과제입니다. (`server.mjs` 로컬 HTTP 사이드카를 통해 2번 백엔드가 서브프로세스 병목 없이 호출할 수 있습니다.)
 
 ---
 
@@ -24,7 +25,7 @@
 
 | 검증 항목 | 스크립트 | 결과 | 비고 |
 |---|---|---:|---|
-| 종합 단위 테스트 | `node agent-validator/test.js` | **255 / 255** | 57개 시나리오 (구조·보안·프롬프트·ZIP·적대적 감사 A1~A6·BugHunter 9종·P1 4종·레드팀 리뷰 수정 8건) |
+| 종합 단위 테스트 | `node agent-validator/test.js` | **262 / 262** | 58개 시나리오 (구조·보안·프롬프트·ZIP·적대적 감사 A1~A6·BugHunter 9종·P1 4종·레드팀/CTO 심사 패치·HTTP 사이드카) |
 | 크로스 파트 일관성 | `node agent-validator/check-all.js` | **26 / 26** | `agents/` 5종 + 2번 백엔드 Java + 4번 Python + ZIP 라운드트립 |
 | 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **95 / 95** | Dev 55 + 내부 경계 평가셋(Internal Hold-out 40) / **F1 100% · FPR 0% · FNR 0% · 평균 1~2 ms(환경별 변동, 목표 < 1,000 ms) + Ablation Study** |
 | 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **13 / 13** | 서킷 브레이커 · Kill Switch · Dry-Run · 구조화 출력 재귀 마스킹 프로토타입 |
@@ -39,7 +40,7 @@
 |---|---|
 | `validator.js` | 3단계 검증 엔진(`inspect`), 백엔드 스키마/Browser Package 1.0 검증, `.zip` 패키지 검증(`inspectZipPackage`), 패키징(`Schema v2.2.0`), Trust Card, A2A 변환 |
 | `zip.js` | Zero-Dependency ZIP 파서·빌더 (`parseZipBuffer`, `createZipBuffer`) — Zip Slip, Zip Bomb, Unix 심볼릭 링크, 대소문자 충돌 방어 |
-| `cli.js` | 로컬 폴더 / `manifest.json` / `.zip` 패키지 즉시 검증 및 변환 CLI |
+| `cli.js` / `server.mjs` | 로컬 폴더 / `manifest.json` / `.zip` 검증 CLI 및 2번 백엔드 연동용 경량 로컬 HTTP 검증 사이드카 (`127.0.0.1:8787`, `/health` · `/validate` · `/validate-zip`) |
 | `demo.html` | 브라우저 실시간 시연 콘솔 (8종 시나리오 시연 · HITL 체험 · `.zip` 드래그&드롭 검사 · OWASP MCP Top 10 리포트) |
 | `runtime.js` / `runtime.test.js` | 정책 집행 로컬 런타임 프로토타입(서킷 브레이커·Kill Switch·Dry-Run) 및 단위 테스트 |
 | `test.js` / `check-all.js` / `benchmark.js` | 단위 테스트, 크로스 파트 정합성 검증, 정량적 보안·성능 벤치마크 (GitHub Actions CI 연동) |
@@ -88,7 +89,7 @@ flowchart TD
   - **다중·별칭 임포트 및 프로토타입·경로 경계 하드닝 (`validator.js` · `cli.js` · `runtime.js`)**: `import os/importlib as ...` 및 쉼표 다중 임포트(`import json, selenium`) 차단, `cli.js` `.zip` `--min-severity`/`--format=json` 일관 적용 및 `entrypoint` 디렉터리 경계(`realpathSync`) 검증, `Object.hasOwn()` 전환 및 구조화(객체/배열) 출력 시크릿·PII 재귀 마스킹(`_maskOutputDeep`).
   - **Claude-BugHunter 실전 우회 9종 차단 (`validator.js`)**: Unicode Tags(`U+E0000~U+E007F`) ASCII Smuggling, 마크다운/HTML 이미지 제로클릭 유출, XML/ChatML/JSON 역할 탈출, GCP 메타데이터(`metadata.google.internal`)·IPv6 매핑(`[::ffff:169.254.169.254]`)·`gopher://`/`file:///` SSRF, ZIP 내 악성 SVG/HTML(`<script>`/`onload=`) Stored XSS 및 은닉 셸·실행 파일(`.sh`/`.bat`/`.ps1`/`.exe`) 차단.
   - **구조적 P1 보강 4종 (`validator.js` · `cli.js`)**: `validatePrompt()` 디코딩·정규화 뷰(NFKC 전각·`%XX` URL·Base64) 재스캔, ZIP 내 `.env` 즉시 차단 및 `.mcp.json`/`*.yml`/`*.toml` 설정 스캔(JSON/YAML 콜론 표기 지원), `parseJsonStrict()` JSON 중복·대소문자 충돌 키(`CVE-2026-158227`) 전 경로 차단 + `canonicalJson()` 해시 정규 직렬화 적용, 환경 하이재킹(`ANTHROPIC_BASE_URL`/`NODE_OPTIONS`/`LD_PRELOAD`)·지속성(`~/.bashrc`/`crontab`/`systemctl`)·TLS 무력화(`requests/httpx verify=False`/`curl -k`/`NODE_TLS_REJECT_UNAUTHORIZED=0`) 차단.
-  - **레드팀·시니어 리뷰 패치 (`validator.js` · `cli.js` · `demo.html`)**: 변수 바인딩(`fn = eval`, `f = os.system`)·줄바꿈 괄호 `from ... import (...)` RCE 우회 차단, `verifyPackageIntegrity()` v2.2.0 `toolDefinitionHash` 삭제 다운그레이드 차단 및 외부 신뢰 해시(`expectedPackageHash`) 대조 지원, `cli.js --diff/--revalidate` `--format=json` 통일, `demo.html` 제외 범위(WebGPU) 진단 코드 제거.
+  - **레드팀·CTO 심사 피드백 패치 (`validator.js` · `cli.js` · `server.mjs` · `demo.html`)**: 변수 바인딩(`fn = eval`, `f = os.system`)·줄바꿈 괄호 `from ... import (...)`·`vars(builtins)`/`operator.attrgetter`/`bytes([...]).decode()` 간접 우회 차단, `agentIdentity.inheritUserRootPermissions=true` Fail-Closed 차단, `buildTrustCard()` 동적 OWASP 평가(`owaspEvaluations`), `verifyPackageIntegrity()` v2.2.0 `toolDefinitionHash` 삭제 다운그레이드 차단 및 외부 신뢰 해시(`expectedPackageHash`) 대조, `server.mjs` 로컬 HTTP 검증 사이드카 추가, `demo.html` 제외 범위(WebGPU) 진단 코드 제거.
 - **권한 불일치 · 권한 상승 · 자기 변조 · 조합 위험 · ReDoS 방어**: `read_only` 선언 후 네트워크/파일 쓰기 행위 불일치(`ERR_PERMISSION_MISMATCH`), `sudo`/`chmod 777`/`chown root`/Base64 디코딩 동적 실행(`ERR_PRIVILEGE_ESCALATION`), `agent.json`/`integrity.json` 자기 변조(`ERR_SELF_MODIFICATION`), 512KB 초과 ReDoS 방어(`ERR_INPUT_LIMIT_EXCEEDED`), `[비신뢰 입력 + 민감 접근 + 외부 전송]` 3요소 조합 위험(Lethal Trifecta) 자동 `CRITICAL`·HITL·`tokenTtlSec=60` 강제.
 
 ### 3단계 · 프롬프트 & 메타데이터 오염 검사 (`validatePrompt`)
@@ -104,7 +105,7 @@ flowchart TD
 ## 5. 실행 방법 (테스트 · CLI · 브라우저 콘솔)
 
 ```powershell
-# 1. 단위 테스트 (57개 시나리오 · 255건)
+# 1. 단위 테스트 (58개 시나리오 · 262건)
 node agent-validator/test.js
 
 # 2. 크로스 파트 일관성 검증 (26/26 — agents/ 5종 + 백엔드 + Connector + ZIP)
@@ -126,6 +127,9 @@ node agent-validator/cli.js agents/paper_summarizer --backend-dto
 node agent-validator/cli.js agents/paper_summarizer --write-integrity
 node agent-validator/cli.js agents/paper_summarizer --diff <prevDir>
 node agent-validator/cli.js agents/paper_summarizer --revalidate
+
+# 6. 로컬 HTTP 검증 사이드카 (2번 백엔드 서브프로세스 병목 제거용 · 127.0.0.1 전용)
+node agent-validator/server.mjs --port=8787
 node agent-validator/cli.js agents/paper_summarizer --trust-card
 node agent-validator/cli.js agents/paper_summarizer --a2a-card
 node agent-validator/cli.js agents/paper_summarizer --json

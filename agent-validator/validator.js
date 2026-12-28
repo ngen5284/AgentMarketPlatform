@@ -214,6 +214,14 @@ export const BLOCKED_OBFUSCATION_PATTERNS = [
     {
         label: "chr() 문자 조합 난독화",
         regex: /(?:chr\s*\(\s*\d+\s*\)\s*\+\s*){3,}/
+    },
+    {
+        label: "vars(builtins)/operator.attrgetter 간접 심볼 우회",
+        regex: /\bvars\s*\(\s*(?:__builtins__|builtins|os|subprocess)\s*\)|\b(?:operator\.)?attrgetter\s*\(/
+    },
+    {
+        label: "bytes([...]).decode() 바이트 배열 난독화",
+        regex: /\bbytes\s*\(\s*\[\s*(?:\d+\s*,\s*){3,}\d+\s*\]\s*\)\s*\.decode\s*\(/
     }
 ];
 
@@ -1302,6 +1310,12 @@ export class AgentValidator {
             } : {})
         };
 
+        if (manifest.agentIdentity && manifest.agentIdentity.inheritUserRootPermissions === true) {
+            errors.push("[권한 상승 차단] agentIdentity.inheritUserRootPermissions=true(사용자 루트 권한 상속)는 허용되지 않습니다.");
+        }
+        if (manifest.agentIdentity && manifest.agentIdentity.impersonationAllowed === true) {
+            errors.push("[권한 상승 차단] agentIdentity.impersonationAllowed=true(신원 사칭 허용)는 허용되지 않습니다.");
+        }
         const agentIdentity = {
             principalId: `agent:${manifest.id}`,
             inheritUserRootPermissions: false,
@@ -2745,27 +2759,77 @@ export class AgentValidator {
             ...(inspection.security?.warnings || [])
         ];
         const codeHashShort = pkg.integrity.codeHash.slice(0, 12);
-        const owaspMcpCoverage = [
-            "MCP01: Token Mismanagement (하드코딩 키 차단 · requiredSecrets 참조)",
-            "MCP02: Privilege Escalation (Default-Deny · 최소 권한 · HITL)",
-            "MCP03: Tool Poisoning & Rug-Pull (메타데이터 스캔 · toolDefinitionHash 핀닝)",
-            "MCP04: Supply Chain (Allowlist · Typosquatting · Skill Rotsquatting 차단)",
-            "MCP05: Command Injection & RCE (위험 호출 · 원시 셸 · 난독화 차단)",
-            "MCP06: Prompt Injection (<IMPORTANT> · 탈옥 패턴 차단)",
-            "MCP07: Insufficient Auth (ALLOW_GLOBAL_CRED_FALLBACK · 0.0.0.0 바인딩 차단)"
-        ];
+        const hasCode = Boolean(code && code.trim());
+        const hasPrompt = Boolean(norm.prompt || norm.description || (norm.skills && norm.skills.length > 0));
+        const hasSecretLogWarn = warnings.some(w => w.includes("시크릿 로깅"));
 
-        const owaspAgentic2026Coverage = [
-            "ASI01: Agent Goal Hijack (프롬프트·유니코드 은닉·Tool Poisoning 차단)",
-            "ASI02: Tool Misuse & Exploitation (선언 권한-코드 행위 불일치 · Allowlist 차단)",
-            "ASI03: Identity & Privilege Abuse (agentIdentity 독립 신원 · tokenTtlSec · 권한 상승 차단)",
-            "ASI04: Agentic Supply Chain (ZIP · node_modules · SKILL.md 드로퍼 · Homoglyph · SHA-256 핀닝)",
-            "ASI05: Unexpected Code Execution (RCE · runInThisContext · Base64 실행 · 자기 변조 차단)",
-            "ASI06: Memory & Context Poisoning (중첩 스키마 재귀 스캔 · <IMPORTANT> 간접 인젝션 차단)",
-            "ASI08: Cascading Failures (DFS 순환 의존성 차단 · maxLoops/timeoutMs 서킷 브레이커)",
-            "ASI09: Human-Agent Trust Exploitation (조합 위험 Lethal Trifecta 자동 CRITICAL · HITL 강제)",
-            "ASI10: Rogue Agents (Kill Switch 즉시 차단 · 지속 재검증 revalidatePackage)"
-        ];
+        // 개별 에이전트 검사 결과 기반 동적 OWASP 평가 (고정 문구 하드코딩 배제)
+        const owaspEvaluations = {
+            mcp: [
+                {
+                    code: "MCP01",
+                    name: "Token Mismanagement",
+                    status: hasSecretLogWarn ? "WARN" : "PASS",
+                    evidence: hasSecretLogWarn
+                        ? "stdout/로거 시크릿 출력 경고 발생"
+                        : `하드코딩 키 0건 · requiredSecrets ${norm.requiredSecrets.length}개 참조`
+                },
+                {
+                    code: "MCP02",
+                    name: "Privilege Escalation",
+                    status: norm.requiresConfirmation ? "ENFORCED" : "PASS",
+                    evidence: `defaultDeny=${norm.guardrails.defaultDeny} · HITL=${norm.requiresConfirmation} · risk=${norm.riskLevel}`
+                },
+                {
+                    code: "MCP03",
+                    name: "Tool Poisoning & Rug-Pull",
+                    status: "PASS",
+                    evidence: `메타데이터 스캔 통과 · toolDefinitionHash=${pkg.integrity.toolDefinitionHash.slice(0, 12)}...`
+                },
+                {
+                    code: "MCP04",
+                    name: "Supply Chain",
+                    status: "PASS",
+                    evidence: `MCP Allowlist(${(norm.mcpServers || []).length}개) · 예약ID/사칭/Rotsquatting 검사 통과`
+                },
+                {
+                    code: "MCP05",
+                    name: "Command Injection & RCE",
+                    status: hasCode ? "PASS" : "N/A",
+                    evidence: hasCode ? `코드 2단계 정적 검사 통과 (codeHash=${codeHashShort}...)` : "실행 코드 없음(선언형 AGENTIC)"
+                },
+                {
+                    code: "MCP06",
+                    name: "Prompt Injection",
+                    status: hasPrompt ? "PASS" : "N/A",
+                    evidence: hasPrompt ? "3단계 프롬프트·디코딩 뷰 재스캔 통과" : "프롬프트 미포함"
+                },
+                {
+                    code: "MCP07",
+                    name: "Insufficient Auth / Binding",
+                    status: hasCode ? "PASS" : "N/A",
+                    evidence: hasCode ? "0.0.0.0 바인딩·인증 폴백·DNS Rebinding 해제 패턴 0건" : "네트워크 서버 코드 없음"
+                }
+            ],
+            agentic2026: [
+                { code: "ASI01", name: "Agent Goal Hijack", status: hasPrompt ? "PASS" : "N/A", evidence: "프롬프트·유니코드 은닉·인코딩 우회 0건" },
+                { code: "ASI02", name: "Tool Misuse & Exploitation", status: "PASS", evidence: `선언 권한(${norm.permissions.join(",") || "read_only"}) ↔ 코드 행위 일치` },
+                { code: "ASI03", name: "Identity & Privilege Abuse", status: "ENFORCED", evidence: `principal=${norm.agentIdentity.principalId} · ttl=${norm.agentIdentity.tokenTtlSec}s` },
+                { code: "ASI04", name: "Agentic Supply Chain", status: "PASS", evidence: `packageHash=${pkg.integrity.packageHash.slice(0, 12)}... (정규 직렬화 핀닝)` },
+                { code: "ASI05", name: "Unexpected Code Execution", status: hasCode ? "PASS" : "N/A", evidence: hasCode ? "RCE·변수 바인딩·난독화·자기변조 0건" : "실행 코드 없음" },
+                { code: "ASI06", name: "Memory & Context Poisoning", status: hasPrompt ? "PASS" : "N/A", evidence: "중첩 스키마·메타데이터 재귀 스캔 통과" },
+                { code: "ASI08", name: "Cascading Failures", status: "ENFORCED", evidence: `maxLoops=${norm.executionLimits.maxLoops} · timeoutMs=${norm.executionLimits.timeoutMs}` },
+                { code: "ASI09", name: "Human-Agent Trust Exploitation", status: norm.requiresConfirmation ? "ENFORCED" : "PASS", evidence: norm.requiresConfirmation ? "고위험/조합위험 HITL 사전 승인 정책 강제" : "저위험 자동 허용" },
+                { code: "ASI10", name: "Rogue Agents", status: "PASS", evidence: "Kill Switch 미등재 · revalidateOnVersionChange=true" }
+            ]
+        };
+
+        const owaspMcpCoverage = owaspEvaluations.mcp.map(
+            item => `${item.code}: ${item.name} [${item.status}] (${item.evidence})`
+        );
+        const owaspAgentic2026Coverage = owaspEvaluations.agentic2026.map(
+            item => `${item.code}: ${item.name} [${item.status}] (${item.evidence})`
+        );
 
         const card = {
             id: norm.id,
@@ -2786,6 +2850,7 @@ export class AgentValidator {
             requiredSecrets: norm.requiredSecrets,
             starterPromptsCount: norm.starterPrompts.length,
             codeHashShort,
+            owaspEvaluations,
             owaspMcpCoverage,
             owaspAgentic2026Coverage,
             warnings

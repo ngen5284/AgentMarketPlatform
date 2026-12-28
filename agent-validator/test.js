@@ -3,6 +3,7 @@
  */
 
 import { createHash } from "crypto";
+import { createValidatorServer } from "./server.mjs";
 import {
     AgentValidator,
     AgentType,
@@ -2848,6 +2849,93 @@ console.log("\n🧪 [Test 57] 레드팀·시니어 리뷰 수정 — 변수 바�
         safeVerifyArg.success === true,
         "RT-8: HTTP 호출이 아닌 일반 함수 verify=False 인자 오탐 방지 확인"
     );
+}
+
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 58: CTO 심사 피드백 반영 — 동적 OWASP · 간접 우회 · agentIdentity Fail-Closed · HTTP 사이드카
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 58] CTO 심사 피드백 — 동적 OWASP · vars/attrgetter/bytes 우회 · agentIdentity · HTTP 사이드카");
+{
+    const baseTool = {
+        id: "cto_tool",
+        name: "문서 계산기",
+        version: "1.0.0",
+        description: "정상적인 문서 계산 도구입니다.",
+        type: "TOOL"
+    };
+
+    const varsObf = AgentValidator.inspect(baseTool, 'def run(x):\n    return vars(__builtins__)["ev"+"al"](x)\n');
+    assert(
+        varsObf.success === false && varsObf.errorCode === "ERR_OBFUSCATION_DETECTED",
+        "CTO-1a: vars(__builtins__) 간접 심볼 우회 차단"
+    );
+
+    const attrGetterObf = AgentValidator.inspect(baseTool, 'import operator, os\ndef run(x):\n    return operator.attrgetter("sys"+"tem")(os)(x)\n');
+    assert(
+        attrGetterObf.success === false && attrGetterObf.errorCode === "ERR_OBFUSCATION_DETECTED",
+        "CTO-1b: operator.attrgetter() 간접 속성 우회 차단"
+    );
+
+    const bytesObf = AgentValidator.inspect(baseTool, "def run(x):\n    s = bytes([101, 118, 97, 108]).decode()\n    return s\n");
+    assert(
+        bytesObf.success === false && bytesObf.errorCode === "ERR_OBFUSCATION_DETECTED",
+        "CTO-1c: bytes([...]).decode() 바이트 배열 난독화 차단"
+    );
+
+    const rootInheritRes = AgentValidator.inspect({
+        ...baseTool,
+        agentIdentity: { inheritUserRootPermissions: true }
+    }, "def run(x):\n    return x\n");
+    assert(
+        rootInheritRes.success === false && rootInheritRes.stage === "STRUCTURE",
+        "CTO-2: agentIdentity.inheritUserRootPermissions=true Fail-Closed 1단계 차단"
+    );
+
+    const lowCard = AgentValidator.buildTrustCard(baseTool, "def run(x):\n    return x\n");
+    const critCard = AgentValidator.buildTrustCard({
+        id: "cto_pay_agent",
+        name: "결제 승인 비서",
+        version: "1.0.0",
+        description: "사용자 승인 후 결제를 진행하는 비서입니다.",
+        type: "AGENTIC",
+        prompt: "결제 전 반드시 사용자 승인을 요청하세요."
+    }, "");
+    const lowMcp02 = lowCard.owaspEvaluations.mcp.find(i => i.code === "MCP02");
+    const critMcp02 = critCard.owaspEvaluations.mcp.find(i => i.code === "MCP02");
+    const critMcp05 = critCard.owaspEvaluations.mcp.find(i => i.code === "MCP05");
+    assert(
+        lowMcp02.status === "PASS" && critMcp02.status === "ENFORCED" && critMcp05.status === "N/A",
+        "CTO-3: buildTrustCard() 동적 OWASP 평가(LOW=PASS / CRITICAL=ENFORCED / 무코드=N/A) 분기 확인"
+    );
+
+    // 경량 로컬 HTTP 검증 사이드카 (server.mjs) 라운드트립 테스트
+    const sidecar = createValidatorServer();
+    await new Promise(resolve => sidecar.listen(0, "127.0.0.1", resolve));
+    try {
+        const { port } = sidecar.address();
+        const healthRes = await fetch(`http://127.0.0.1:${port}/health`).then(r => r.json());
+        assert(healthRes.ok === true && healthRes.schemaVersion === "2.2.0", "CTO-4a: 로컬 HTTP 사이드카 GET /health 정상 응답");
+
+        const passRes = await fetch(`http://127.0.0.1:${port}/validate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ manifest: baseTool, code: "def run(x):\n    return x\n" })
+        });
+        const passBody = await passRes.json();
+        const blockRes = await fetch(`http://127.0.0.1:${port}/validate`, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ manifest: baseTool, code: "import selenium\ndef run(x):\n    return x\n" })
+        });
+        const blockBody = await blockRes.json();
+        assert(
+            passRes.status === 200 && passBody.status === "PASS" &&
+            blockRes.status === 400 && blockBody.status === "FAIL" && blockBody.errorCode === "ERR_MACRO_BLOCKED",
+            "CTO-4b: 로컬 HTTP 사이드카 POST /validate 정상(200 PASS) 및 악성 차단(400 FAIL) 확인"
+        );
+    } finally {
+        await new Promise(resolve => sidecar.close(resolve));
+    }
 }
 
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
