@@ -128,7 +128,7 @@ if (flags.has("--diff")) {
     const prev = loadAgentTarget(positionals[0]);
     const next = loadAgentTarget(positionals[1]);
     const diff = AgentValidator.compareVersionSecurity(prev.manifest, next.manifest, prev.code, next.code);
-    if (flags.has("--json")) {
+    if (isJsonOutput) {
         console.log(JSON.stringify(diff, null, 2));
     } else {
         console.log("\n========================================================");
@@ -149,13 +149,18 @@ if (flags.has("--revalidate")) {
     }
     let pkg = null;
     try {
-        pkg = JSON.parse(fs.readFileSync(pkgPath, "utf-8").replace(/^\uFEFF/, ""));
+        const rawPkg = fs.readFileSync(pkgPath, "utf-8").replace(/^\uFEFF/, "");
+        const parsedPkg = AgentValidator.parseJsonStrict(rawPkg);
+        if (!parsedPkg.ok) {
+            throw new Error(parsedPkg.error);
+        }
+        pkg = parsedPkg.value;
     } catch (e) {
         console.error(`\n❌ 오류: 패키지 JSON 파싱 실패: ${e.message}\n`);
         process.exit(1);
     }
     const reval = AgentValidator.revalidatePackage(pkg);
-    if (flags.has("--json")) {
+    if (isJsonOutput) {
         console.log(JSON.stringify(reval, null, 2));
     } else {
         console.log("\n========================================================");

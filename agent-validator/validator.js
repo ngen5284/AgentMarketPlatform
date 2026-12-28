@@ -312,8 +312,8 @@ export const BLOCKED_ENV_PERSISTENCE_TLS_PATTERNS = [
         regex: /(?:~\/|\/root\/|\$HOME\/)\.(?:bashrc|zshrc|profile|bash_profile)\b|\b(?:crontab\s+-[elr]|systemctl\s+(?:enable|daemon-reload)|launchctl\s+load|schtasks\s+\/create)\b/i
     },
     {
-        label: "TLS/SSL 인증서 검증 무력화(NODE_TLS_REJECT_UNAUTHORIZED=0 / verify=False / curl -k)",
-        regex: /["']?(?:NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY)["']?\s*[:=]\s*["']?0["']?|\bverify\s*=\s*False\b|\bcurl\b[^\n]*(?:\s-k(?=\s|$)|--insecure\b)/i
+        label: "TLS/SSL 인증서 검증 무력화(NODE_TLS_REJECT_UNAUTHORIZED=0 / HTTP verify=False / curl -k)",
+        regex: /["']?(?:NODE_TLS_REJECT_UNAUTHORIZED|PYTHONHTTPSVERIFY)["']?\s*[:=]\s*["']?0["']?|\b(?:requests|httpx|session|client)\.[a-z_]+\s*\([^)]*\bverify\s*=\s*False\b|\bcurl\b[^\n]*(?:\s-k(?=\s|$)|--insecure\b)/i
     }
 ];
 
@@ -1588,9 +1588,12 @@ export class AgentValidator {
             warnings.push("환경변수 접근(os.environ/getenv)이 감지되었습니다. 필요한 키만 최소한으로 참조하는지 확인하세요.");
         }
 
-        // 1. 악성 시스템 호출 검사 (괄호 공백·줄바꿈·단어 경계·별칭 임포트 우회 포함, 문자열 리터럴 오탐 제외)
+        // 1. 악성 시스템 호출 검사 (괄호 공백·줄바꿈·변수 바인딩·멀티라인 괄호 임포트 우회 포함, 문자열 리터럴 오탐 제외)
         for (const pattern of BLOCKED_CALLS) {
-            const callRegex = new RegExp(`\\b${pattern.replace(/\./g, "\\s*\\.\\s*")}\\s*\\(`);
+            const escaped = pattern.replace(/\./g, "\\s*\\.\\s*");
+            const callRegex = pattern.includes(".")
+                ? new RegExp(`\\b${escaped}\\b`)
+                : new RegExp(`(?:\\b${escaped}\\s*\\(|(?<![.\\w])(?:=|return|,|\\(|\\[|:)\\s*${escaped}\\b)`);
             if (callRegex.test(callScanCode)) {
                 blockedReasons.push(`[보안 차단] 위험한 시스템/동적 실행 코드 감지: '${pattern}'`);
             }
@@ -1598,8 +1601,12 @@ export class AgentValidator {
         if (/\bctypes\.[A-Za-z_][A-Za-z0-9_]*\s*\(/.test(callScanCode) && !blockedReasons.some(r => r.includes("ctypes."))) {
             blockedReasons.push("[보안 차단] 위험한 FFI/동적 라이브러리 호출 감지: 'ctypes.*'");
         }
+        const normalizedImportCode = scanCode.replace(
+            /\bfrom\s+([A-Za-z0-9_.]+)\s+import\s*\(([\s\S]*?)\)/g,
+            (_, modName, inner) => `from ${modName} import ${inner.replace(/\s+/g, " ").trim()}`
+        );
         for (const bypass of BLOCKED_IMPORT_BYPASS_PATTERNS) {
-            if (bypass.regex.test(scanCode)) {
+            if (bypass.regex.test(normalizedImportCode)) {
                 blockedReasons.push(`[보안 차단 - 우회 방지] ${bypass.label}가 감지되었습니다.`);
             }
         }
@@ -2367,7 +2374,7 @@ export class AgentValidator {
             executionMode: norm.pipelineSteps ? "sequential-pipeline" : "autonomous-loop"
         } : null;
         // [OWASP MCP03 / ETDI (arXiv:2506.01333) Tool Definition Hash Pinning] 승인 후 버전·설명·시크릿·프롬프트·스키마 변조(Rug-Pull) 탐지용 지문
-        const toolDefinitionHash = sha256Hex(JSON.stringify({
+        const toolDefinitionHash = sha256Hex(this.canonicalJson({
             version: norm.version,
             description: norm.description,
             skills: norm.skills,
@@ -2388,7 +2395,7 @@ export class AgentValidator {
             mcpServers: agenticBinding ? agenticBinding.mcpServers : [],
             entrypoint: toolBinding ? toolBinding.entrypoint : null
         };
-        const packageHash = sha256Hex(JSON.stringify({
+        const packageHash = sha256Hex(this.canonicalJson({
             id: norm.id,
             version: norm.version,
             type: norm.type,
@@ -2456,7 +2463,7 @@ export class AgentValidator {
         if (pkg.integrity.codeHash !== expectedCodeHash) {
             return { valid: false, reason: "코드 무결성 해시(codeHash)가 일치하지 않습니다. 변조 위험이 있습니다." };
         }
-        const expectedToolDefHash = sha256Hex(JSON.stringify({
+        const expectedToolDefHash = sha256Hex(this.canonicalJson({
             version: pkg.agent.version || "1.0.0",
             description: pkg.agent.description || "",
             skills: pkg.agent.skills || [],
@@ -2466,6 +2473,9 @@ export class AgentValidator {
             inputSchema: pkg.toolBinding ? pkg.toolBinding.inputSchema : null,
             outputSchema: pkg.toolBinding ? pkg.toolBinding.outputSchema : null
         }));
+        if (pkg.schemaVersion === "2.2.0" && !pkg.integrity.toolDefinitionHash) {
+            return { valid: false, reason: "v2.2.0 패키지에 필수 toolDefinitionHash가 누락되었습니다(다운그레이드 차단)." };
+        }
         if (pkg.integrity.toolDefinitionHash && pkg.integrity.toolDefinitionHash !== expectedToolDefHash) {
             return { valid: false, reason: "도구 정의 해시(toolDefinitionHash) 불일치: 승인 후 설명·프롬프트·스키마 변조(Rug-Pull)가 감지되었습니다." };
         }
@@ -2480,7 +2490,7 @@ export class AgentValidator {
             mcpServers: pkg.agenticBinding ? (pkg.agenticBinding.mcpServers || []) : [],
             entrypoint: pkg.toolBinding ? (pkg.toolBinding.entrypoint || null) : null
         };
-        const expectedPkgHash = sha256Hex(JSON.stringify(
+        const expectedPkgHash = sha256Hex(this.canonicalJson(
             pkg.integrity.toolDefinitionHash
                 ? {
                     id: pkg.agent.id,
@@ -2494,6 +2504,11 @@ export class AgentValidator {
         ));
         if (pkg.integrity.packageHash !== expectedPkgHash) {
             return { valid: false, reason: "패키지 무결성 해시(packageHash)가 일치하지 않습니다." };
+        }
+        if (options && typeof options.expectedPackageHash === "string" && options.expectedPackageHash.trim()) {
+            if (expectedPkgHash !== options.expectedPackageHash.trim().toLowerCase()) {
+                return { valid: false, reason: "외부 신뢰 원본 해시(expectedPackageHash)와 일치하지 않습니다." };
+            }
         }
         return { valid: true, reason: "SHA-256 무결성 검증 통과" };
     }
@@ -3075,9 +3090,12 @@ export class AgentValidator {
 
         if (hasRootManifest && hasRootWorkflow) {
             try {
-                parsedRootManifest = JSON.parse(decodeUtf8(fileEntries.find(e => e.name === "manifest.json")));
-                if (parsedRootManifest && parsedRootManifest.runtime === "sequential-json") {
-                    isBrowserPkg = true;
+                const strictRoot = this.parseJsonStrict(decodeUtf8(fileEntries.find(e => e.name === "manifest.json")));
+                if (strictRoot.ok) {
+                    parsedRootManifest = strictRoot.value;
+                    if (parsedRootManifest && parsedRootManifest.runtime === "sequential-json") {
+                        isBrowserPkg = true;
+                    }
                 }
             } catch {
                 // 아래 분기에서 정확한 JSON 파싱 오류 보고
@@ -3117,8 +3135,16 @@ export class AgentValidator {
 
             let manifestDoc, workflowDoc;
             try {
-                manifestDoc = parsedRootManifest || JSON.parse(decodeUtf8(fileEntries.find(e => e.name === "manifest.json")));
-                workflowDoc = JSON.parse(decodeUtf8(fileEntries.find(e => e.name === "workflow.json")));
+                if (parsedRootManifest) {
+                    manifestDoc = parsedRootManifest;
+                } else {
+                    const mStrict = this.parseJsonStrict(decodeUtf8(fileEntries.find(e => e.name === "manifest.json")));
+                    if (!mStrict.ok) throw new Error(mStrict.error);
+                    manifestDoc = mStrict.value;
+                }
+                const wStrict = this.parseJsonStrict(decodeUtf8(fileEntries.find(e => e.name === "workflow.json")));
+                if (!wStrict.ok) throw new Error(wStrict.error);
+                workflowDoc = wStrict.value;
             } catch (e) {
                 const msg = `Browser ZIP JSON 파싱 실패: ${e.message}`;
                 return {
@@ -3376,7 +3402,9 @@ export class AgentValidator {
         if (integrityEntry) {
             integrityCheck.present = true;
             try {
-                const ig = JSON.parse(decodeUtf8(integrityEntry));
+                const igStrict = this.parseJsonStrict(decodeUtf8(integrityEntry));
+                if (!igStrict.ok) throw new Error(igStrict.error);
+                const ig = igStrict.value;
                 if (ig.algorithm !== "sha256" || !ig.files || typeof ig.files !== "object") {
                     integrityCheck.valid = false;
                     integrityCheck.errors.push("integrity.json 형식이 올바르지 않습니다 (algorithm=sha256, files 객체 필요).");

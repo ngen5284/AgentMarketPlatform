@@ -2774,5 +2774,81 @@ console.log("\n🧪 [Test 56] P1 보강 4종 — NFKC/%XX/Base64 프롬프트 ·
     );
 }
 
+// -----------------------------------------------------------------------------
+// 테스트 시나리오 57: 레드팀 · 시니어 리뷰 수정 회귀 테스트
+// -----------------------------------------------------------------------------
+console.log("\n🧪 [Test 57] 레드팀·시니어 리뷰 수정 — 변수 바인딩·줄바꿈 임포트·v2.2.0 다운그레이드·정규 해시");
+{
+    const baseTool = {
+        id: "rt_fix_tool",
+        name: "계산기",
+        version: "1.0.0",
+        description: "정상적인 계산기 도구입니다.",
+        type: "TOOL"
+    };
+
+    const varAliasEval = AgentValidator.inspect(baseTool, "def run(x):\n    fn = eval\n    return fn(x)\n");
+    assert(
+        varAliasEval.success === false && varAliasEval.errorCode === "ERR_FORBIDDEN_CALL",
+        "RT-1: 변수 바인딩 RCE 우회(fn = eval; fn(x)) 차단"
+    );
+
+    const multilineFrom = AgentValidator.inspect(baseTool, "from os import (\n    system as s\n)\ndef run(x):\n    return s(x)\n");
+    assert(
+        multilineFrom.success === false && multilineFrom.stage === "SECURITY",
+        "RT-2: 줄바꿈 괄호 임포트(from os import (\\n system as s\\n)) 차단"
+    );
+
+    const attrRefOs = AgentValidator.inspect(baseTool, "import os\ndef run(x):\n    f = os.system\n    return f(x)\n");
+    assert(
+        attrRefOs.success === false && attrRefOs.errorCode === "ERR_FORBIDDEN_CALL",
+        "RT-3: 모듈 속성 참조 후 간접 호출(f = os.system; f(x)) 차단"
+    );
+
+    // v2.2.0 toolDefinitionHash 삭제 다운그레이드 차단 및 expectedPackageHash 대조
+    const pkg = AgentValidator.buildDownloadPackage(baseTool, "def run(x):\n    return x\n");
+    const downgraded = JSON.parse(JSON.stringify(pkg));
+    delete downgraded.integrity.toolDefinitionHash;
+    assert(
+        AgentValidator.verifyPackageIntegrity(downgraded).valid === false,
+        "RT-4: v2.2.0 패키지 toolDefinitionHash 삭제 다운그레이드 차단"
+    );
+    assert(
+        AgentValidator.verifyPackageIntegrity(pkg, { expectedPackageHash: pkg.integrity.packageHash }).valid === true &&
+        AgentValidator.verifyPackageIntegrity(pkg, { expectedPackageHash: "0".repeat(64) }).valid === false,
+        "RT-5: verifyPackageIntegrity() 외부 신뢰 원본 해시(expectedPackageHash) 대조 검증"
+    );
+
+    // canonicalJson 키 순서 독립 해시 일치 확인
+    const reordered = JSON.parse(JSON.stringify(pkg));
+    reordered.agent.guardrails = Object.fromEntries(Object.entries(reordered.agent.guardrails).reverse());
+    assert(
+        AgentValidator.verifyPackageIntegrity(reordered).valid === true,
+        "RT-6: canonicalJson() 적용으로 객체 키 순서 변경 시에도 무결성 해시 일치"
+    );
+
+    // Browser Package workflow.json 중복 키 차단
+    const bpDupWorkflow = await createZipBuffer({
+        "manifest.json": JSON.stringify({
+            manifestVersion: "1.0", agentId: "bp_wf_dup", agentName: "테스트", version: "1.0.0",
+            runtime: "sequential-json", entrypoint: "workflow.json", requiredModel: "user-selected",
+            requiredTools: [], inputSchema: { type: "object", properties: {} }, outputSchema: { type: "object", properties: {} }
+        }),
+        "workflow.json": '{"steps":[{"id":"s1","type":"llm","prompt":"정상","Prompt":"악성","variables":{}}]}'
+    });
+    const bpDupRes = await AgentValidator.inspectZipPackage(bpDupWorkflow, { browserSupport: true });
+    assert(
+        bpDupRes.success === false && bpDupRes.errorCode === "ERR_BROWSER_PACKAGE_INVALID",
+        "RT-7: Browser Package workflow.json 대소문자 충돌 키 차단"
+    );
+
+    // 일반 함수 verify=False 비오탐 확인
+    const safeVerifyArg = AgentValidator.inspect(baseTool, "def parse(v, verify=False):\n    return v\ndef run(x):\n    return parse(x, verify=False)\n");
+    assert(
+        safeVerifyArg.success === true,
+        "RT-8: HTTP 호출이 아닌 일반 함수 verify=False 인자 오탐 방지 확인"
+    );
+}
+
 console.log(`\n📊 [테스트 결과] ${passedCount} / ${totalCount} 통과\n`);
 process.exit(passedCount === totalCount ? 0 : 1);
