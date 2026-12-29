@@ -24,9 +24,34 @@ import path from "path";
 import { AgentValidator } from "./validator.js";
 
 const args = process.argv.slice(2);
-const flags = new Set(args.filter(a => a.startsWith("--")));
-const positionals = args.filter(a => !a.startsWith("--"));
+const flags = new Set(args.filter(a => a.startsWith("-")));
+const positionals = args.filter(a => !a.startsWith("-"));
 const targetPath = positionals[0];
+
+function printUsage() {
+    console.log("\n사용법: node agent-validator/cli.js <에이전트_경로|.zip> [옵션]");
+    console.log("        node agent-validator/cli.js --diff <구버전_경로> <신버전_경로> [--format=summary|json|--json]");
+    console.log("        node agent-validator/cli.js --revalidate <패키지_json_경로> [--format=summary|json|--json]");
+    console.log("\n옵션 (총 11종):");
+    console.log("  --package                           표준 다운로드 패키지(agent.json v2.2.0) JSON 출력");
+    console.log("  --backend-dto                       2번 파트 Spring Boot(AgentCreateRequest) 호환 JSON 출력");
+    console.log("  --write-integrity                   4번 파트 커넥터(connector/integrity.py) 호환 integrity.json 생성");
+    console.log("  --browser-package                   Browser Package 1.0 ZIP 엄격 규격 강제 검증");
+    console.log("  --diff                              두 버전 경로(<구버전> <신버전>) 권한 상승·위험도 변화 비교");
+    console.log("  --revalidate                        발급된 v2.2.0 패키지 JSON의 무결성 + 최신 보안 규칙 지속 재검증");
+    console.log("  --trust-card                        마켓 상세/PR 리뷰용 보안 성적표(Trust Card) 출력");
+    console.log("  --a2a-card                          Google A2A(Agent2Agent) 표준 agent-card.json 출력");
+    console.log("  --format=summary|json               출력 형식 지정 (기본: summary)");
+    console.log("  --min-severity=LOW|MEDIUM|CRITICAL  지정 위험도 이상일 때 실패(Exit 1) 처리");
+    console.log("  --json                              검증 리포트를 JSON으로 출력 (--format=json 동일)");
+    console.log("  --help, -h                          도움말 출력 (Exit 0)");
+    console.log("\n예시:   node agent-validator/cli.js agents/paper_summarizer --package\n");
+}
+
+if (flags.has("--help") || flags.has("-h")) {
+    printUsage();
+    process.exit(0);
+}
 
 const getFlagValue = (prefix) => {
     const found = args.find(a => a.startsWith(`${prefix}=`));
@@ -113,10 +138,7 @@ function loadAgentTarget(inputPath) {
 }
 
 if (!targetPath) {
-    console.log("\n사용법: node agent-validator/cli.js <에이전트_경로> [--package|--backend-dto|--write-integrity|--json]");
-    console.log("        node agent-validator/cli.js --diff <구버전_경로> <신버전_경로> [--json]");
-    console.log("        node agent-validator/cli.js --revalidate <패키지_json_경로> [--json]");
-    console.log("예시:   node agent-validator/cli.js agents/paper_summarizer --package\n");
+    printUsage();
     process.exit(1);
 }
 

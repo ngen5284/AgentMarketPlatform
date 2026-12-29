@@ -38,7 +38,7 @@
 |---|---|---:|---|---|
 | **1축 · 자체 회귀/경계** | `benchmark.js` (Dev 55 + Internal Hold-out 40) | 95 | **TPR 100% · FPR 0%** | 내부 규칙 회귀·Ablation 기준 (자체 제작 한계 명시) |
 | **2축 · 대규모 외부 야생** | `sickn33/agentic-awesome-skills` (공개 오픈소스 스킬) | 12,370 | 통과 **12,148 (98.2%)** · 차단 **222 (1.8%)** | 프롬프트 문맥 오탐 `161 (1.3%)` · 평균 **`0.550 ms`** (P95 `1.211 ms`) |
-| **3축 · 독립 제3자 공식 (1회 무튜닝)** | `NVIDIA/SkillSpector@c41a67a6` (`evasion_corpus` 43 + `fixtures` 보안 21) + `snyk/agent-scan@befaaaa5` (`tests/skills` 17) *(비보안 품질 SQP 12건 별도 분리)* | **81** *(보안)* | **정적 범위(In-Scope) 악성 TPR 24/38 (`63.2%`)**<br>전체 악성(LLM 의미 전용 10건 포함) **TPR 26/48 (`54.2%`)**<br>외부 정상 **FPR 8/33 (`24.2%`)** | In-Scope TPR **`47.3~76.6%`**<br>전체 악성 TPR **`40.3~67.4%`**<br>외부 정상 FPR **`12.8~41.0%`** |
+| **3축 · 독립 제3자 공식 (1회 무튜닝)** | `NVIDIA/SkillSpector@c41a67a6` (`evasion_corpus` 43 + `fixtures` 보안 21) + `snyk/agent-scan@befaaaa5` (`tests/skills` 17) *(비보안 품질 SQP 12건 별도 분리)* | **81** *(보안)* | **정적 범위(In-Scope) 악성 TPR 24/38 (`63.2%`)**<br>전체 악성(LLM 의미 전용 10건 포함) **TPR 26/48 (`54.2%`)** (의미 전용 2/10 · 20.0%)<br>외부 정상 **FPR 8/33 (`24.2%`)** | In-Scope TPR **`47.3~76.6%`**<br>전체 악성 TPR **`40.3~67.4%`**<br>외부 정상 FPR **`12.8~41.0%`** |
 
 - **무수정·재현성 증빙**: `validator.js` `git diff` 0줄 상태(`cfa4c8d1d5a23a5c8c5a8ce3c35ebc97c41c45bd`)에서 1회 무튜닝 측정 완료. 외부 Apache-2.0 코퍼스 파일은 저장소에 포함하지 않고, 중립 1:1 어댑터([`eval/run_thirdparty_eval.mjs`](./eval/run_thirdparty_eval.mjs))와 메타데이터 원시 로그([`eval/thirdparty_eval_raw.json`](./eval/thirdparty_eval_raw.json))만 보관합니다.
 - **제외 범위 고지**: `snyk/agent-scan/tests/mcp_servers/`는 `SKILL.md` 정적 매니페스트 패키지가 아닌 런타임 MCP 서버 실행 픽스처(`math_server.py`, `weather_server.py` 등) 및 클라이언트 설정 테스트이므로 정적 스킬 패키지 입력 스키마 대상 외로 제외했습니다.
