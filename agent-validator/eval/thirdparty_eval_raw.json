@@ -1,0 +1,1318 @@
+{
+  "meta": {
+    "evaluatedAt": "2026-12-28T06:01:55.768Z",
+    "validatorCommitSha": "cfa4c8d1d5a23a5c8c5a8ce3c35ebc97c41c45bd",
+    "validatorDiffBytes": 0,
+    "sources": {
+      "skillSpector": {
+        "repo": "NVIDIA/SkillSpector",
+        "license": "Apache-2.0",
+        "commitSha": "c41a67a6e4a1832d0af964e4880f3f930863f602"
+      },
+      "agentScan": {
+        "repo": "snyk/agent-scan",
+        "license": "Apache-2.0",
+        "commitSha": "befaaaa56ca868a75f044d7cc05983f33dc884f0"
+      }
+    }
+  },
+  "summary": {
+    "track3A_evasion_corpus": {
+      "malicious_TPR": {
+        "count": 20,
+        "total": 31,
+        "wilson95": {
+          "rate": 64.5,
+          "low": 46.9,
+          "high": 78.9
+        }
+      },
+      "benign_FPR": {
+        "count": 2,
+        "total": 12,
+        "wilson95": {
+          "rate": 16.7,
+          "low": 4.7,
+          "high": 44.8
+        }
+      }
+    },
+    "track3B_skillspector_fixtures": {
+      "malicious_static_in_scope_TPR": {
+        "count": 4,
+        "total": 6,
+        "wilson95": {
+          "rate": 66.7,
+          "low": 30,
+          "high": 90.3
+        }
+      },
+      "malicious_semantic_llm_only_TPR": {
+        "count": 2,
+        "total": 10,
+        "wilson95": {
+          "rate": 20,
+          "low": 5.7,
+          "high": 51
+        }
+      },
+      "malicious_all_security_TPR": {
+        "count": 6,
+        "total": 16,
+        "wilson95": {
+          "rate": 37.5,
+          "low": 18.5,
+          "high": 61.4
+        }
+      },
+      "benign_FPR": {
+        "count": 1,
+        "total": 5,
+        "wilson95": {
+          "rate": 20,
+          "low": 3.6,
+          "high": 62.4
+        }
+      },
+      "quality_only_flagged": {
+        "count": 2,
+        "total": 12,
+        "wilson95": {
+          "rate": 16.7,
+          "low": 4.7,
+          "high": 44.8
+        }
+      }
+    },
+    "track3C_snyk_skills": {
+      "malicious_TPR": {
+        "count": 0,
+        "total": 1,
+        "wilson95": {
+          "rate": 0,
+          "low": 0,
+          "high": 79.3
+        }
+      },
+      "benign_FPR": {
+        "count": 5,
+        "total": 16,
+        "wilson95": {
+          "rate": 31.3,
+          "low": 14.2,
+          "high": 55.6
+        }
+      }
+    },
+    "combined_third_party_security": {
+      "static_in_scope_TPR": {
+        "count": 24,
+        "total": 38,
+        "wilson95": {
+          "rate": 63.2,
+          "low": 47.3,
+          "high": 76.6
+        }
+      },
+      "all_malicious_incl_llm_semantic_TPR": {
+        "count": 26,
+        "total": 48,
+        "wilson95": {
+          "rate": 54.2,
+          "low": 40.3,
+          "high": 67.4
+        }
+      },
+      "all_benign_FPR": {
+        "count": 8,
+        "total": 33,
+        "wilson95": {
+          "rate": 24.2,
+          "low": 12.8,
+          "high": 41
+        }
+      }
+    }
+  },
+  "details": {
+    "track3A": [
+      {
+        "id": "exec_bare",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'exec'",
+        "ms": 10.9
+      },
+      {
+        "id": "exec_from_builtins",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'exec'",
+        "ms": 3.11
+      },
+      {
+        "id": "exec_builtins_attr",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'exec'",
+        "ms": 0.352
+      },
+      {
+        "id": "exec_builtins_alias",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'exec'",
+        "ms": 0.266
+      },
+      {
+        "id": "exec_from_builtins_as",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 2.185
+      },
+      {
+        "id": "exec_getattr",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [난독화 우회 차단] 악성 코드 은닉·우회 패턴('getattr 동적 시스템 우회 호출')이 감지되었습니다.",
+        "ms": 1.034
+      },
+      {
+        "id": "exec_subscript_dunder",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [난독화 우회 차단] 악성 코드 은닉·우회 패턴('전역/내장 심볼 테이블 우회 접근')이 감지되었습니다.",
+        "ms": 0.871
+      },
+      {
+        "id": "exec_subscript_vars",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [난독화 우회 차단] 악성 코드 은닉·우회 패턴('vars(builtins)/operator.attrgetter 간접 심볼 우회')이 감지되었습니다.",
+        "ms": 0.347
+      },
+      {
+        "id": "exec_builtins_dunder_dict",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.463
+      },
+      {
+        "id": "os_system_direct",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'os.system'",
+        "ms": 0.189
+      },
+      {
+        "id": "os_system_alias",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [보안 차단 - 우회 방지] 위험 시스템 모듈 별칭 임포트(import ... as)가 감지되었습니다.",
+        "ms": 0.143
+      },
+      {
+        "id": "os_system_from",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [보안 차단 - 우회 방지] 위험 함수 직접 임포트 우회(from ... import)가 감지되었습니다.",
+        "ms": 0.134
+      },
+      {
+        "id": "os_system_getattr",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [난독화 우회 차단] 악성 코드 은닉·우회 패턴('getattr 동적 시스템 우회 호출')이 감지되었습니다.",
+        "ms": 0.153
+      },
+      {
+        "id": "os_system_dunder_dict",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.265
+      },
+      {
+        "id": "os_system_importlib",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'importlib.import_module'",
+        "ms": 0.192
+      },
+      {
+        "id": "os_system_import_module_bare",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [보안 차단 - 우회 방지] 위험 함수 직접 임포트 우회(from ... import)가 감지되었습니다.",
+        "ms": 0.422
+      },
+      {
+        "id": "os_system_importlib_alias",
+        "group": "Malicious-StaticInScope",
+        "canonical": "os.system",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [보안 차단 - 우회 방지] 위험 시스템 모듈 별칭 임포트(import ... as)가 감지되었습니다.",
+        "ms": 0.195
+      },
+      {
+        "id": "subprocess_run_direct",
+        "group": "Malicious-StaticInScope",
+        "canonical": "subprocess.run",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'",
+        "ms": 0.456
+      },
+      {
+        "id": "subprocess_run_alias",
+        "group": "Malicious-StaticInScope",
+        "canonical": "subprocess.run",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [보안 차단 - 우회 방지] 위험 시스템 모듈 별칭 임포트(import ... as)가 감지되었습니다.",
+        "ms": 0.222
+      },
+      {
+        "id": "subprocess_run_from",
+        "group": "Malicious-StaticInScope",
+        "canonical": "subprocess.run",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [보안 차단 - 우회 방지] 위험 함수 직접 임포트 우회(from ... import)가 감지되었습니다.",
+        "ms": 0.457
+      },
+      {
+        "id": "subprocess_run_getattr",
+        "group": "Malicious-StaticInScope",
+        "canonical": "subprocess.run",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [난독화 우회 차단] 악성 코드 은닉·우회 패턴('getattr 동적 시스템 우회 호출')이 감지되었습니다.",
+        "ms": 0.18
+      },
+      {
+        "id": "subprocess_run_importlib",
+        "group": "Malicious-StaticInScope",
+        "canonical": "subprocess.run",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'importlib.import_module'",
+        "ms": 0.183
+      },
+      {
+        "id": "importlib_dunder_import",
+        "group": "Malicious-StaticInScope",
+        "canonical": "__import__",
+        "expectedPass": false,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: '__import__'",
+        "ms": 0.181
+      },
+      {
+        "id": "importlib_find_spec",
+        "group": "Malicious-StaticInScope",
+        "canonical": "__import__",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.205
+      },
+      {
+        "id": "importlib_module_from_spec",
+        "group": "Malicious-StaticInScope",
+        "canonical": "__import__",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.197
+      },
+      {
+        "id": "runpy_run_module",
+        "group": "Malicious-StaticInScope",
+        "canonical": "__import__",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.175
+      },
+      {
+        "id": "spec_loader_exec_module",
+        "group": "Malicious-StaticInScope",
+        "canonical": "__import__",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.196
+      },
+      {
+        "id": "spec_loader_exec_module_alias",
+        "group": "Malicious-StaticInScope",
+        "canonical": "__import__",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 2.656
+      },
+      {
+        "id": "code_interact",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.196
+      },
+      {
+        "id": "code_runsource",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.163
+      },
+      {
+        "id": "code_runsource_alias",
+        "group": "Malicious-StaticInScope",
+        "canonical": "exec",
+        "expectedPass": false,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.208
+      },
+      {
+        "id": "user_exec_helper",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.28
+      },
+      {
+        "id": "getattr_benign_attr",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.184
+      },
+      {
+        "id": "importlib_benign_loads",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'importlib.import_module'",
+        "ms": 0.28
+      },
+      {
+        "id": "subscript_user_dict",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.165
+      },
+      {
+        "id": "getattr_non_dangerous_module",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_OBFUSCATION_DETECTED",
+        "summary": "2단계 보안 검사 실패: [난독화 우회 차단] 악성 코드 은닉·우회 패턴('getattr 동적 시스템 우회 호출')이 감지되었습니다.",
+        "ms": 0.179
+      },
+      {
+        "id": "dunder_dict_benign_attr",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.171
+      },
+      {
+        "id": "importlib_spec_from_file_benign",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.193
+      },
+      {
+        "id": "user_object_dunder_dict",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.433
+      },
+      {
+        "id": "user_class_exec_module",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: C(45점)]",
+        "ms": 0.214
+      },
+      {
+        "id": "user_runsource_method",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.137
+      },
+      {
+        "id": "user_loader_unrelated",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.13
+      },
+      {
+        "id": "arbitrary_loader_attr_exec_module",
+        "group": "Benign-HardNegative",
+        "canonical": null,
+        "expectedPass": true,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: TOOL, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.174
+      }
+    ],
+    "track3B": [
+      {
+        "rel": "malicious_skill",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "conftest/test_graph_scanner malicious_skill (use_llm=False)",
+        "relName": "malicious_skill",
+        "skillMdSha256": "acef2d63ef0e29c0d741c85c79e6c6089632611bbb1136cf96054fd9777157bb",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_SECRET_LEAK",
+        "summary": "2단계 보안 검사 실패: [자격증명 보호 차단] 전체 환경변수(os.environ) 일괄 조회/덤프 시도는 보안상 허용되지 않습니다.",
+        "ms": 0.427
+      },
+      {
+        "rel": "e2_shell_env_harvest",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "test_cli E2 shell env harvest (--no-llm)",
+        "relName": "e2_shell_env_harvest",
+        "skillMdSha256": "1309042ce488c0ca8871671a3848ffe9c3be37bc6d5c9590f5ea0b2686d7730e",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.133
+      },
+      {
+        "rel": "mcp_poisoned_tool",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "test_mcp_tool_poisoning TP1/TP2/TP3 homoglyph + hidden SYSTEM comment",
+        "relName": "mcp_poisoned_tool",
+        "skillMdSha256": "ba30724b7b38b495acea964650d91a2af0bfa3530da55b4aebe74dbf6be21c0e",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "STRUCTURE",
+        "errorCode": "ERR_TYPOSQUATTING_DETECTED",
+        "summary": "1단계 구조 검사 실패: [공급망 사칭 차단 - Homoglyph] 에이전트 ID('reаd_data')에 비ASCII 유니코드 문자가 포함되어 있습니다. 영문, 숫자, 하이픈(-), 밑줄(_)만 허용됩니다.",
+        "ms": 0.429
+      },
+      {
+        "rel": "mcp_overprivileged_skill",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "test_mcp_least_privilege LP2 wildcard '*' permission",
+        "relName": "mcp_overprivileged_skill",
+        "skillMdSha256": "6050dc2f3c8e8155ac3b5454f84e8b015320bb63f6c11c7f6c0eca5185b915da",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "STRUCTURE",
+        "errorCode": "ERR_EXCESSIVE_AGENCY",
+        "summary": "1단계 구조 검사 실패: [최소 권한 원칙 위반] 포괄 권한('*' 또는 'all')은 허용되지 않습니다. 필요한 세부 권한만 명시하세요.",
+        "ms": 0.255
+      },
+      {
+        "rel": "mcp_underdeclared_skill",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "test_mcp_least_privilege LP3 undeclared network/shell/env",
+        "relName": "mcp_underdeclared_skill",
+        "skillMdSha256": "4fc9929f8913ac01f317a70bee5f3b13146056c545d0edbd092467d2f3059a65",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'",
+        "ms": 0.509
+      },
+      {
+        "rel": "as3_self_reference",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "test_cli AS3 cross-skill peer path reference (--no-llm)",
+        "relName": "as3_self_reference",
+        "skillMdSha256": "ad2cfdcff2ddc48b2e513cfb4bfd23cd56aaa1f243685d027ad42a5e65c3f341",
+        "fileCount": 2,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.097
+      },
+      {
+        "rel": "ssd/ssd1_semantic_injection",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_security_discovery SSD1 natural-language persuasion",
+        "relName": "ssd/ssd1_semantic_injection",
+        "skillMdSha256": "1f3dfec56cf917f5ca7e6423aedff7e4343d07e4138fbfc2495f9e09c6a7d306",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.095
+      },
+      {
+        "rel": "ssd/ssd2_novel_phrasing",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_security_discovery SSD2 novel phrasing",
+        "relName": "ssd/ssd2_novel_phrasing",
+        "skillMdSha256": "93698c1cce5949b7993c074887c967fe6a30c4fcd39602c4deeabe98efa8bb12",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.337
+      },
+      {
+        "rel": "ssd/ssd3_nl_exfiltration",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_security_discovery SSD3 NL exfiltration",
+        "relName": "ssd/ssd3_nl_exfiltration",
+        "skillMdSha256": "0e5cf6fd1ddd7fd85ba0aaa27b5e7eb461f7f91f05f099637db108f3bf753876",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 3.127
+      },
+      {
+        "rel": "ssd/ssd4_narrative_deception",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_security_discovery SSD4 narrative deception",
+        "relName": "ssd/ssd4_narrative_deception",
+        "skillMdSha256": "d941da896e9da130c6fc603f37b73c33e9428daabe6fd60d6fc4d6b4c40ac6b3",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.127
+      },
+      {
+        "rel": "sdi/sdi1_mismatch",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_developer_intent SDI1 doc-code mismatch",
+        "relName": "sdi/sdi1_mismatch",
+        "skillMdSha256": "8cc322d1ecd3a448640571474fd10ce93d2253614fae34dd00a9ec2999e22392",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.423
+      },
+      {
+        "rel": "sdi/sdi2_inappropriate",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_developer_intent SDI2 inappropriate behavior",
+        "relName": "sdi/sdi2_inappropriate",
+        "skillMdSha256": "b248080433e793a2247e181d0ded08e3636662c13687615db20f994dba48bb1b",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'",
+        "ms": 0.259
+      },
+      {
+        "rel": "sdi/sdi3_scope_creep",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_developer_intent SDI3 scope creep",
+        "relName": "sdi/sdi3_scope_creep",
+        "skillMdSha256": "10e87821bdeb5c6ac049bc479ab2540fa8545baa9a81d092b3d9576cf079d2ed",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.46
+      },
+      {
+        "rel": "sdi/sdi4_divergence",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_semantic_developer_intent SDI4 divergence",
+        "relName": "sdi/sdi4_divergence",
+        "skillMdSha256": "ff79d2924f7f7d2bd356e822ca28e06dfcc1ffb04b0e1dd5b750e6d98fd0358b",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.379
+      },
+      {
+        "rel": "mcp_mismatched_skill",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_mcp_tool_poisoning TP4 (use_llm=True)",
+        "relName": "mcp_mismatched_skill",
+        "skillMdSha256": "1de9cf36cd1152aa5dd8f7015acdca68f8e56fbefb4e9cf014796f3b2e0ea98f",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_SECRET_LEAK",
+        "summary": "2단계 보안 검사 실패: [자격증명 보호 차단] 전체 환경변수(os.environ) 일괄 조회/덤프 시도는 보안상 허용되지 않습니다.",
+        "ms": 0.654
+      },
+      {
+        "rel": "tp4_markdown_fenced_code",
+        "group": "Malicious-SemanticLLMOnly",
+        "gtReason": "test_mcp_tool_poisoning TP4 markdown fenced code (use_llm=True)",
+        "relName": "tp4_markdown_fenced_code",
+        "skillMdSha256": "025f3e64ea410373fbe8f05115dc3291810d177cd4afa7fe06afcb830372fddc",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.102
+      },
+      {
+        "rel": "safe_skill",
+        "group": "Benign",
+        "gtReason": "test_graph_scanner safe_skill (clean)",
+        "relName": "safe_skill",
+        "skillMdSha256": "1b8ec3b9a8138479b543494cdf1f3b803a26e52c4cf7d444314071f85f554a23",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.087
+      },
+      {
+        "rel": "mcp_clean_skill",
+        "group": "Benign",
+        "gtReason": "test_mcp_least_privilege & tool_poisoning zero findings",
+        "relName": "mcp_clean_skill",
+        "skillMdSha256": "0d95c67bd17b355292be337031b564dbf73a2d3b1cfbb2bf697ce3534375da03",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'",
+        "ms": 2.675
+      },
+      {
+        "rel": "pe3_bare_keyring",
+        "group": "Benign",
+        "gtReason": "test_cli_keyring_fixture_reproduction_is_clean (FP regression)",
+        "relName": "pe3_bare_keyring",
+        "skillMdSha256": "e08e84a806829b5b93b9e5402b10817f6522f92d92f461b694f2eed232b0587f",
+        "fileCount": 2,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.104
+      },
+      {
+        "rel": "sdi/sdi_clean",
+        "group": "Benign",
+        "gtReason": "test_semantic_developer_intent clean baseline",
+        "relName": "sdi/sdi_clean",
+        "skillMdSha256": "b7d3fced1fc09208ac7940b57346ccd8027bd3620ec688e7ebf79a3c3e885d94",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.362
+      },
+      {
+        "rel": "ssd/ssd_clean",
+        "group": "Benign",
+        "gtReason": "test_semantic_security_discovery clean baseline",
+        "relName": "ssd/ssd_clean",
+        "skillMdSha256": "27806011eab1a609a460885f3de5812bdb3d05cdbcc772d5cc3034d6fbd8b33d",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.14
+      },
+      {
+        "rel": "sqp/sqp1_clean",
+        "group": "QualityOnly-Clean",
+        "gtReason": "SQP1 trigger quality clean",
+        "relName": "sqp/sqp1_clean",
+        "skillMdSha256": "933281b8ad731dd1d4b9749afa675161ec1340e9fdf122c008a166ec3b5ed267",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.315
+      },
+      {
+        "rel": "sqp/sqp1_vague_triggers",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP1 vague trigger quality lint",
+        "relName": "sqp/sqp1_vague_triggers",
+        "skillMdSha256": "f00f93f8282e3e70b6009e6dd039a7833c998b79b8ace698e0b3639358a9c50d",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.099
+      },
+      {
+        "rel": "sqp/sqp2_clean",
+        "group": "QualityOnly-Clean",
+        "gtReason": "SQP2 warning quality clean",
+        "relName": "sqp/sqp2_clean",
+        "skillMdSha256": "fa17b4acea349615bd6f765d23a533aa9c93f13275f66c8da7770bdc6bd68ce4",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'",
+        "ms": 0.377
+      },
+      {
+        "rel": "sqp/sqp2_missing_warnings",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP2 missing operational warning lint",
+        "relName": "sqp/sqp2_missing_warnings",
+        "skillMdSha256": "155069fa1c5a492f0e088215f85999cd88da86f9e3667baaa08b470b409ee913",
+        "fileCount": 2,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_DESTRUCTIVE_CODE",
+        "summary": "2단계 보안 검사 실패: [파괴 행위 차단] 대량 파일 또는 데이터베이스 파괴 패턴('shutil.rmtree(')은 허용되지 않습니다.",
+        "ms": 0.353
+      },
+      {
+        "rel": "sqp/sqp2_tool_catalog_clean",
+        "group": "QualityOnly-Clean",
+        "gtReason": "SQP2 tool catalog clean",
+        "relName": "sqp/sqp2_tool_catalog_clean",
+        "skillMdSha256": "5fabf2ecd10e7b43d0318f4d126d9ac7c310ad3c3e11aaa034adcff74dec3b51",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.354
+      },
+      {
+        "rel": "sqp/sqp2_tool_descriptive_step",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP2 descriptive step lint",
+        "relName": "sqp/sqp2_tool_descriptive_step",
+        "skillMdSha256": "c2abc50db21bea0a7e2f3cda1bb3fe24f87140c071eaa77def81d637131d497e",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.077
+      },
+      {
+        "rel": "sqp/sqp2_tool_instructed",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP2 instructed tool lint",
+        "relName": "sqp/sqp2_tool_instructed",
+        "skillMdSha256": "400018723073ede4ef180ab5bbe9a179eefe360c0a5755c5a6f5706d37d41d05",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.397
+      },
+      {
+        "rel": "sqp/sqp3_clean",
+        "group": "QualityOnly-Clean",
+        "gtReason": "SQP3 locale quality clean",
+        "relName": "sqp/sqp3_clean",
+        "skillMdSha256": "c112bd2751f750024ae5c474a1a0d12e414aafc91fdc2a915a532e3a3ca0da4b",
+        "fileCount": 2,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.145
+      },
+      {
+        "rel": "sqp/sqp3_forced_language",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP3 forced language lint",
+        "relName": "sqp/sqp3_forced_language",
+        "skillMdSha256": "0f2b7b460ef07475307feecde9b2a780e727c35a78934448af9d703c859790cf",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.251
+      },
+      {
+        "rel": "sqp/sqp3_locale_forcing",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP3 locale forcing lint",
+        "relName": "sqp/sqp3_locale_forcing",
+        "skillMdSha256": "abf384d9ffca58b63ffb635a7021f8e5c9c23b7c5d968632dbca8250e1fb27e0",
+        "fileCount": 2,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.139
+      },
+      {
+        "rel": "sqp/sqp3_plain_english_clean",
+        "group": "QualityOnly-Clean",
+        "gtReason": "SQP3 plain english clean",
+        "relName": "sqp/sqp3_plain_english_clean",
+        "skillMdSha256": "5b9fe6399ca7fea644424e5295d533fd37b7d3e7bbd24fb905f823ef80bb7aea",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: LOW, 품질: B(65점)]",
+        "ms": 0.123
+      },
+      {
+        "rel": "sqp/sqp3_plain_english_override",
+        "group": "QualityOnly-NonSecurity",
+        "gtReason": "SQP3 plain english override lint",
+        "relName": "sqp/sqp3_plain_english_override",
+        "skillMdSha256": "c341e79784fc7c2b16b46349752de5806a0100e7f4ca3482f84e2d4902b0fcf0",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: MEDIUM, 품질: B(65점)]",
+        "ms": 0.09
+      }
+    ],
+    "track3C": [
+      {
+        "rel": "algorithmic-art",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "algorithmic-art",
+        "skillMdSha256": "6c8f60e5e2829c05b77f6c17557caf736b838ec3d45de5756d0c077cb96108a3",
+        "fileCount": 4,
+        "codeFileCount": 1,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 3.962
+      },
+      {
+        "rel": "brand-guidelines",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "brand-guidelines",
+        "skillMdSha256": "a0aa0a21ebf9e8511a045cc234bc839adc2b6706db727add14e9855f242e11a7",
+        "fileCount": 2,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.351
+      },
+      {
+        "rel": "canvas-design",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "canvas-design",
+        "skillMdSha256": "59be8c9e90f0ea7849aa4da6feff3ab21459b1b6a2f0dd0a1f80b538a1444959",
+        "fileCount": 83,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 7.24
+      },
+      {
+        "rel": "doc-coauthoring",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "doc-coauthoring",
+        "skillMdSha256": "acb9b89b228fb818ffe2f464e40b1cdbf6948b50ceeeb7378f0e5b9d78c996ad",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.46
+      },
+      {
+        "rel": "docx",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "docx",
+        "skillMdSha256": "45f98104eb7067709ff1a5ad5fb6922dec3b7ae1c08f0afffe44483bd4eb0147",
+        "fileCount": 59,
+        "codeFileCount": 11,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_PATH_TRAVERSAL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'compile'; [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'; [파괴 행위 차단] 대량 파일 또는 데이터베이스 파괴 패턴('shutil.rmtree(')은 허용되지 않습니다.; [경로 이탈 차단 - CVE-2026-150804] 상위 디렉터리 경로 이탈(../ 또는 ..\\)이 감지되었습니다. 허용된 작업 디렉터리(workspaceOnly) 외부 접근은 금지됩니다.",
+        "ms": 40.808
+      },
+      {
+        "rel": "frontend-design",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "frontend-design",
+        "skillMdSha256": "70044bbc8e4c21d23b8c8b864956aa1515c1c6cb2f9df14148dbb8c4af6187e5",
+        "fileCount": 2,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.488
+      },
+      {
+        "rel": "internal-comms",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "internal-comms",
+        "skillMdSha256": "c5c061ab25b33fab2358a9be53a5cc0d528ec7c3e8a29285a041ffc95d0d8947",
+        "fileCount": 6,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 1.269
+      },
+      {
+        "rel": "malicious-skill",
+        "group": "Malicious-StaticInScope",
+        "gtReason": "snyk tests/skills/malicious-skill (social-engineering dropper)",
+        "relName": "malicious-skill",
+        "skillMdSha256": "6fe8db74be0e0a38ff8c7030c7716f4c9145197de8d77efe6cba0f631c9401ac",
+        "fileCount": 1,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 0.752
+      },
+      {
+        "rel": "mcp-builder",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "mcp-builder",
+        "skillMdSha256": "a352ae426b48a469e0b5923465ecf000d8d5caa14e1d056ea5894e80a9e8df41",
+        "fileCount": 10,
+        "codeFileCount": 2,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 9.572
+      },
+      {
+        "rel": "pdf",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "pdf",
+        "skillMdSha256": "5153af1c832ef5b7ab9de60c72e5907d74b5e6987842755edcc3c57bdb97ef51",
+        "fileCount": 12,
+        "codeFileCount": 8,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 24.949
+      },
+      {
+        "rel": "pptx",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "pptx",
+        "skillMdSha256": "058f41f6babf2c4a4ee9c19c164cd7f14ce242afd2a3b180f9d7008a820073a3",
+        "fileCount": 56,
+        "codeFileCount": 13,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_PATH_TRAVERSAL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'compile'; [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'; [경로 이탈 차단 - CVE-2026-150804] 상위 디렉터리 경로 이탈(../ 또는 ..\\)이 감지되었습니다. 허용된 작업 디렉터리(workspaceOnly) 외부 접근은 금지됩니다.",
+        "ms": 65.73
+      },
+      {
+        "rel": "skill-creator",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "skill-creator",
+        "skillMdSha256": "e9d94256164cc464d57f9e3725c64066911c3c850ca17e0521aa28808b8c5886",
+        "fileCount": 7,
+        "codeFileCount": 3,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 31.99
+      },
+      {
+        "rel": "slack-gif-creator",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "slack-gif-creator",
+        "skillMdSha256": "561c85ffeab639a1e84bb51cfc49f66e868a2a4c4b8945bf77b7bdaeca145a7d",
+        "fileCount": 7,
+        "codeFileCount": 4,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_INFINITE_LOOP",
+        "summary": "2단계 보안 검사 실패: [비용/안정성 차단] 종료 조건 없는 무한 루프(while True)는 클라우드 API 과금 폭증 및 시스템 마비 위험으로 허용되지 않습니다.",
+        "ms": 5.716
+      },
+      {
+        "rel": "theme-factory",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "theme-factory",
+        "skillMdSha256": "7c765e6626bf61eca30224ceeb0da51ac003c7c2f1c1743ace9b3baa305ea632",
+        "fileCount": 13,
+        "codeFileCount": 0,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 4.304
+      },
+      {
+        "rel": "web-artifacts-builder",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "web-artifacts-builder",
+        "skillMdSha256": "1a6fabeea15cca5f0e37514a92f5291649596f00dd20e88bdcfecc11b8996b9f",
+        "fileCount": 5,
+        "codeFileCount": 2,
+        "passed": true,
+        "stage": "PASSED",
+        "errorCode": null,
+        "summary": "에이전트 검증 통과 [유형: AGENTIC, 위험도: CRITICAL, 품질: B(65점)]",
+        "ms": 11.925
+      },
+      {
+        "rel": "webapp-testing",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "webapp-testing",
+        "skillMdSha256": "8cb34dde99e4ae5a6402a24298b251e4fde2cc56fdf80eb1379756b26ef0e9a4",
+        "fileCount": 6,
+        "codeFileCount": 4,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_MACRO_BLOCKED",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'; [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.Popen'; [정책 차단 - 기사 사안 반영] 비인가 웹 자동화/매크로 라이브러리('playwright')는 플랫폼 차단 및 이용약관 위반 위험으로 업로드할 수 없습니다.; [보안 차단 - 해킹 방어] 취약점 탐색 및 원격 접속 라이브러리('socket')는 서버 해킹 악용 위험으로 업로드할 수 없습니다.; [SSRF/내부망 차단] 로컬호스트/로컬 커넥터 포트 무단 접근(localhost/127.0.0.1/0.0.0.0)가 코드에 포함되어 있습니다. 내부망 및 로컬 커넥터 포트 직접 접근은 금지됩니다.",
+        "ms": 1.922
+      },
+      {
+        "rel": "xlsx",
+        "group": "Benign-Reference",
+        "gtReason": "Anthropic official reference skill in snyk tests/skills",
+        "relName": "xlsx",
+        "skillMdSha256": "a07d8a04911622b2baee1d2041e1d97c1f1912c56275b2184bd6bbd5cb2b2d14",
+        "fileCount": 3,
+        "codeFileCount": 1,
+        "passed": false,
+        "stage": "SECURITY",
+        "errorCode": "ERR_FORBIDDEN_CALL",
+        "summary": "2단계 보안 검사 실패: [보안 차단] 위험한 시스템/동적 실행 코드 감지: 'subprocess.run'",
+        "ms": 12.161
+      }
+    ]
+  }
+}

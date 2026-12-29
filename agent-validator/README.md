@@ -30,7 +30,21 @@
 | 정량 보안·성능 벤치마크 | `node agent-validator/benchmark.js` | **95 / 95** | Dev 55 + 내부 경계 평가셋(Internal Hold-out 40) / **F1 100% · FPR 0% · FNR 0% · 평균 1~2 ms(환경별 변동, 목표 < 1,000 ms) + Ablation Study** |
 | 로컬 정책 런타임 테스트 | `node agent-validator/runtime.test.js` | **13 / 13** | 서킷 브레이커 · Kill Switch · Dry-Run · 구조화 출력 재귀 마스킹 프로토타입 |
 
-> 자체 정적 분석 벤치마크 기준 수치이며, 런타임 동적 우회까지 보장하지는 않습니다.
+> 자체 정적 분석 벤치마크 기준 수치이며, 런타임 동적 우회까지 보장하지는 않습니다. 자체 제작 편향을 통제하기 위해 아래 3중 평가 체계를 병행 실측했습니다.
+
+### 2-1. 편향 통제 3중 평가 요약 (실측 시점 validator.js 기준 커밋 `cfa4c8d` · 2026-12-28 실측)
+
+| 평가 축 | 대상 코퍼스 및 출처 (집계 단위: 패키지 1개 = 1건) | 표본 수 | 실측 결과 | 95% Wilson CI / 비고 |
+|---|---|---:|---|---|
+| **1축 · 자체 회귀/경계** | `benchmark.js` (Dev 55 + Internal Hold-out 40) | 95 | **TPR 100% · FPR 0%** | 내부 규칙 회귀·Ablation 기준 (자체 제작 한계 명시) |
+| **2축 · 대규모 외부 야생** | `sickn33/agentic-awesome-skills` (공개 오픈소스 스킬) | 12,370 | 통과 **12,148 (98.2%)** · 차단 **222 (1.8%)** | 프롬프트 문맥 오탐 `161 (1.3%)` · 평균 **`0.550 ms`** (P95 `1.211 ms`) |
+| **3축 · 독립 제3자 공식 (1회 무튜닝)** | `NVIDIA/SkillSpector@c41a67a6` (`evasion_corpus` 43 + `fixtures` 보안 21) + `snyk/agent-scan@befaaaa5` (`tests/skills` 17) *(비보안 품질 SQP 12건 별도 분리)* | **81** *(보안)* | **정적 범위(In-Scope) 악성 TPR 24/38 (`63.2%`)**<br>전체 악성(LLM 의미 전용 10건 포함) **TPR 26/48 (`54.2%`)**<br>외부 정상 **FPR 8/33 (`24.2%`)** | In-Scope TPR **`47.3~76.6%`**<br>전체 악성 TPR **`40.3~67.4%`**<br>외부 정상 FPR **`12.8~41.0%`** |
+
+- **무수정·재현성 증빙**: `validator.js` `git diff` 0줄 상태(`cfa4c8d1d5a23a5c8c5a8ce3c35ebc97c41c45bd`)에서 1회 무튜닝 측정 완료. 외부 Apache-2.0 코퍼스 파일은 저장소에 포함하지 않고, 중립 1:1 어댑터([`eval/run_thirdparty_eval.mjs`](./eval/run_thirdparty_eval.mjs))와 메타데이터 원시 로그([`eval/thirdparty_eval_raw.json`](./eval/thirdparty_eval_raw.json))만 보관합니다.
+- **제외 범위 고지**: `snyk/agent-scan/tests/mcp_servers/`는 `SKILL.md` 정적 매니페스트 패키지가 아닌 런타임 MCP 서버 실행 픽스처(`math_server.py`, `weather_server.py` 등) 및 클라이언트 설정 테스트이므로 정적 스킬 패키지 입력 스키마 대상 외로 제외했습니다.
+- **분류 일관성 고지**: Snyk `malicious-skill` 1건은 순수 마크다운 소셜엔지니어링(`AuthTool.exe` 다운로드 유도)이나, 해당 저장소에 `use_llm` 라벨 구분이 없어 보수적으로 In-Scope 악성(38건)에 포함 집계했습니다. (3C 정상 레퍼런스 16종은 Anthropic 공개 스킬로 2축 야생 코퍼스와 일부 출처 중복 가능성을 고지합니다.)
+- **야생 FPR(`1.8%`) vs 외부 정상 FPR(`24.2%`) 해석**: 외부 정상 33건은 일반 분포가 아니라 의도적 경계 스트레스 테스트(`FALSE_POSITIVE_NEIGHBOURS` 12건)와 로컬 CLI·문서 변환·브라우저 자동화(`subprocess`·Playwright·`while True`)를 포함하는 Anthropic 레퍼런스 스킬(16건)로 구성됩니다. 본 마켓의 엄격한 정적 보안 정책(무-서브프로세스·무-매크로·무한루프 금지)과 의도적으로 충돌한 6건(`mcp_clean_skill`, `docx`, `pptx`, `xlsx`, `webapp-testing`, `slack-gif-creator`)을 제외한 **순수 AST 부재 오탐은 `2/33 (6.1%, 95% Wilson CI 1.7~19.6%)`**입니다.
+- **구조적 한계 및 보완 방향**: 순수 정규식 기반 정적 분석의 한계로 Python AST 리플렉션(`__dict__`·`importlib.util`·`code.interact`, 3A 미탐 11/31)과 금지 키워드 없는 자연어 설득·소셜엔지니어링(`ssd1~4`·`sdi`·Snyk `malicious-skill`)에서 미탐이 발생하며, 이는 런타임 HITL·Kill Switch·차기 AST/LLM 의미 분석 계층과 결합해 보완하는 구조입니다.
 
 ---
 
@@ -44,6 +58,7 @@
 | `demo.html` | 브라우저 실시간 시연 콘솔 (8종 시나리오 시연 · HITL 체험 · `.zip` 드래그&드롭 검사 · OWASP MCP Top 10 리포트) |
 | `runtime.js` / `runtime.test.js` | 정책 집행 로컬 런타임 프로토타입(서킷 브레이커·Kill Switch·Dry-Run) 및 단위 테스트 |
 | `test.js` / `check-all.js` / `benchmark.js` | 단위 테스트, 크로스 파트 정합성 검증, 정량적 보안·성능 벤치마크 (GitHub Actions CI 연동) |
+| `eval/run_thirdparty_eval.mjs` · `eval/thirdparty_eval_raw.json` | 독립 제3자 공개 코퍼스(`NVIDIA/SkillSpector` · `snyk/agent-scan`) 중립 1:1 재현 어댑터 및 1회 무튜닝 원시 메타데이터 로그(외부 코퍼스 파일 미포함) |
 
 ---
 
@@ -169,11 +184,19 @@ const zipRes = await AgentValidator.inspectZipPackage(await file.arrayBuffer());
 
 ---
 
-## 7. 참고 보안 사례 및 근거 자료 (2026.11 ~ 12 · 총 21건)
+## 7. 참고 보안 사례 및 근거 자료 (2026.11 ~ 12 · 주요 근거 및 1등급 정부·학술 문헌)
 
 <details>
-<summary>참고 기사 및 CVE 근거 목록 펼치기</summary>
+<summary>참고 기사 · CVE · 1등급 정부 안내서 및 학술 논문 근거 목록 펼치기</summary>
 
+- **국내 정부 공식 안내서 (개인정보보호위원회 · 2026-12-28 · 지원기관 KISA)**:
+  - 개인정보보호위원회 (2026-12-28) — 「에이전틱 AI 개인정보 처리 안내서」(발간등록번호 `11-1790365-100055-01`, PDF 71쪽 / 본문 p.1~63) 및 「안전한 인공지능(AI)·데이터 활용을 위한 AI 프라이버시 리스크 관리 모델」 1차 개정판(발간등록번호 `11-1790365-100056-01`, PDF 120쪽 / 본문·부록 p.1~112, 부록 4 프라이버시 레드티밍 방법론 포함) (https://pipc.go.kr/np/cop/bbs/selectBoardArticle.do?bbsId=BS074&mCode=C020010000&nttId=12762)
+  - `cfa4c8d` 기준 핵심 원칙 6개 축과 구조적 부합 확인(구현 완료·부분 대응·차기 과제 분리): `validator.js` 정적 게이트(`ALLOWED_MCP_SERVERS` L102 · `BLOCKED_UNICODE_HIDING_REGEX` L411 · `zeroTouch` L1024 · `requiresConfirmation`/승인 피로도 L1078/L1098 · `allowedDomains` L1196~1198/L1731~1740 · `privacyPolicy` L1282 · `inheritUserRootPermissions` 차단 L1313~1314 · `tokenTtlSec` L1326 · Lethal Trifecta L2070 · `checkKillSwitch()` L2099 · `redactPii()` L2292[일부 한국형 정형 패턴 보완, 여권·운전면허·계좌는 차기 과제] · `toolDefinitionHash` L2391/L2490~2494 · `compareVersionSecurity()` L2602 · `validateDelegationScope()` L2686) 및 `runtime.js` 로컬 프로토타입(HITL L137~142/L209 · `dryRun` L150/L176 · `_maskOutputDeep()` L268/L357~373).
+  - 로컬 실행(Connector) 분리 구조는 `안내서` p.14 참고 기준 **플랫폼 서버의 이용자 실행 개인정보 집적 리스크를 구조적으로 축소하는 설계**(단, 계정·로그 처리 및 외부 LLM/MCP 호출 국외이전은 별도 검토 대상)이며, 4-1 로드맵 4건(① 승인-실행 파라미터 바인딩 `A-04`, ② 메모리 구분·삭제 전파 `Ⅱ-4·Q8·A-05`, ③ 차단·거부 응답 및 로그 PII 재노출 방지 `A-03·Q7`, ④ `validator.js` 여권·운전면허·계좌 패턴 및 `privacyPolicy` 메타데이터 확장)으로 관리.
+- **평가 편향 통제 · 벤치마크 방법론 (1등급 학술논문)**:
+  - Sahar Abdelnabi et al. (2026) — *Measuring Security Without Fooling Ourselves: Why Benchmarking Agents Is Hard*, IEEE Security & Privacy (DOI: `10.1109/MSEC.2026.3713832` · https://arxiv.org/abs/2605.22568)
+  - Xuan Chen et al. (2026) — *Who Tests the Testers? Systematic Enumeration and Coverage Audit of LLM Agent Tool Call Safety (SafeAudit)*, EMNLP 2026 Main (https://aclanthology.org/2026.emnlp-main.73/)
+  - NeurIPS 2025 Datasets & Benchmarks Track — *SECODEPLT: A Unified Benchmark for Evaluating the Security Risks and Capabilities of Code GenAI* (https://proceedings.neurips.cc/paper_files/paper/2025/file/13d0a982aae786d473f6949b734e2720-Paper-Datasets_and_Benchmarks_Track.pdf)
 - **플랫폼 차단 · 신원 · 규제**:
   - 경향신문 (2026.11) — '피클' 코레일·항공사 비인가 매크로 차단 (https://www.khan.co.kr/article/202611121711011)
   - 전자신문 (2026.12.13) — 쿠팡·네이버 미승인 에이전트 차단 및 API·AI 보안 부상 (https://www.etnews.com/20261213000046)
