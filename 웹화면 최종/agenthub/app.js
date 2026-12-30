@@ -100,8 +100,19 @@ function cmp(a,b){return API.cmpVer(a,b);}
 function latest(a){return a.versions[0];}
 function stateOf(a){var d=state.dl[sid(a.id)];if(!d)return null;return cmp(d.version,latest(a).v)<0?'outdated':'current';}
 function updateCount(){return agents.filter(function(a){return stateOf(a)==='outdated';}).length;}
-function isMine(a){return state.mine.indexOf(sid(a.id))>-1;}
-function canManage(a){return CFG.manageAll||isMine(a);}
+function isMine(a){
+  var u=state.user;
+  if(u&&((a.ownerId&&a.ownerId===String(u.id))||(a.ownerEmail&&u.email&&a.ownerEmail.toLowerCase()===u.email.toLowerCase())))return true;
+  return state.mine.indexOf(sid(a.id))>-1;
+}
+/* 수정·삭제·새 버전 배포는 백엔드 규칙과 같게: 로그인 + (소유자 또는 ADMIN) */
+function hasOwnerInfo(a){return !!(a.ownerId||a.ownerEmail);}
+function canManage(a){
+  if(!state.user)return false;
+  if(state.user.isAdmin)return true;
+  if(isMine(a))return true;
+  return CFG.manageAll&&!hasOwnerInfo(a);   // 서버가 소유자 정보를 안 주는 경우에만 manageAll 설정을 따름 (최종 판단은 서버)
+}
 var toastTimer;
 function toast(msg){var t=document.getElementById('toast');t.textContent=msg;t.classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(function(){t.classList.remove('show');},2800);}
 function val(id){var el=document.getElementById(id);return el?el.value.trim():'';}
@@ -231,7 +242,8 @@ function viewDetail(a){
    +'<div class="d-head">'+tileHTML(a)
    +'<div class="d-title"><h1>'+esc(a.name)+'</h1><p class="muted"><span class="mono">'+esc(a.id)+'</span>'+(a.mcp?' · <span class="badge ok">MCP 지원</span>':'')+(a.browserSupport?' · <span class="badge ok">브라우저 지원</span>':'')+(isMine(a)?' · <span class="badge ok">내가 등록함</span>':'')+'</p>'
    +'<p class="muted" style="font-size:.9rem">'+(a.rating>0?'★ '+a.rating.toFixed(1)+' ('+num(a.reviews)+'개 평가) · ':'')+'다운로드 '+num(a.downloads)+'회</p></div>'
-   +'<div class="d-cta"><button class="btn primary" type="button" data-act="dl" data-id="'+idAttr+'">다운로드</button>'+installed
+   +'<div class="d-cta"><button class="btn primary" type="button" data-act="dl" data-id="'+idAttr+'">패키지 다운로드 (ZIP)</button>'
+   +(a.mcp!==false?'<button class="btn" type="button" data-act="dl-json" data-id="'+idAttr+'">agent.json 받기 (MCP 커넥터용)</button>':'')+installed
    +(canManage(a)?'<div class="del-zone" id="del-zone">'+manageBtns(a)+'</div>':'')+'</div></div>'
    +'<div class="d-grid"><div><div class="tabs" role="tablist">'
    +[['overview','개요'],['versions','버전 관리'],['install','받는 방법']].map(function(t){return '<button class="tab" role="tab" type="button" data-act="tab" data-tab="'+t[0]+'" aria-selected="'+(state.tab===t[0])+'">'+t[1]+'</button>';}).join('')
@@ -261,9 +273,10 @@ function panelOverview(a){
    +'</div></div>';
 }
 function panelInstall(a){
-  var url=API.downloadUrl(a.id),c1='curl -O -J "'+url+'"';
+  var url=API.downloadUrl(a.id),c1='curl -O -J "'+url+'"',murl=API.downloadUrl(a.id,'mcp'),c2='curl -o agent.json "'+murl+'"';
   function blk(label,c){return '<div class="stack" style="gap:8px"><div class="row" style="justify-content:space-between"><span class="lbl">'+label+'</span><button class="btn sm" type="button" data-act="copy" data-text="'+esc(c)+'">복사</button></div><pre>'+esc(c)+'</pre></div>';}
-  return '<div class="panel stack">'+blk('다운로드 주소 (GET)',url)+blk('터미널에서 받기',c1)+'<p class="hint">위의 다운로드 버튼과 같은 원본 에이전트 파일을 받습니다.</p></div>';
+  return '<div class="panel stack">'+blk('다운로드 주소 (GET)',url)+blk('터미널에서 받기',c1)+'<p class="hint">원본 에이전트 패키지(ZIP 또는 TAR.GZ)를 받습니다.</p>'
+    +(a.mcp!==false?blk('MCP 커넥터용 agent.json 주소 (GET)',murl)+blk('터미널에서 agent.json 받기',c2)+'<p class="hint">커넥터의 에이전트 관리 화면에서 가져오기로 선택하는 파일은 원본 패키지가 아니라 이 agent.json입니다. 로그인 쿠키가 필요하면 터미널 대신 위의 버튼을 쓰세요.</p>':'')+'</div>';
 }
 
 /* =====================================================================
@@ -273,7 +286,8 @@ function panelVersions(a){
   var l=latest(a),d=state.dl[sid(a.id)];
   var form=canManage(a)?'<form class="panel stack" id="newver-form" novalidate style="margin-bottom:22px"><h2 style="font-size:1.05rem">새 버전 배포</h2>'
     +'<div class="newver"><div class="field"><label for="nv-v">버전</label><input id="nv-v" class="mono" value="'+bump(l.v)+'" inputmode="numeric"><p class="err" id="nv-v-err"></p></div>'
-    +'<div class="field"><label for="nv-n">변경 내용</label><textarea id="nv-n" rows="2" placeholder="이번 버전에서 바뀐 점을 적어 주세요"></textarea><p class="err" id="nv-n-err"></p></div></div>'
+    +'</div>'
+    +'<div class="field"><label for="nv-f">새 패키지 파일 (.zip, .tar.gz)</label><input id="nv-f" type="file" accept=".zip,.tar.gz,.tgz,application/zip,application/gzip"><p class="err" id="nv-f-err"></p></div>'
     +'<div class="row"><button class="btn primary" type="submit">배포하기</button><span class="hint">현재 최신 v'+esc(l.v)+' · 버전은 이전보다 커야 합니다 (예: '+bump(l.v)+')</span></div></form>':'';
   var rows=a.versions.map(function(v,i){
     var inst=d&&d.version===v.v;
@@ -281,19 +295,19 @@ function panelVersions(a){
      +(i===0?'<span class="badge ok">최신</span>':'')+(inst?'<span class="badge">받은 버전</span>':'')
      +'<span class="muted" style="font-size:.85rem">'+esc(v.date||'-')+(v.size?' · '+size(v.size):'')+'</span></div>'
      +(v.notes?'<p>'+esc(v.notes)+'</p>':'<p class="muted">변경 내용이 기록되어 있지 않습니다.</p>')
-     +(i===0?'<div class="row"><button class="btn sm" type="button" data-act="dl" data-id="'+esc(sid(a.id))+'">'+(inst?'다시 받기':'다운로드')+'</button></div>':'')+'</div></li>';}).join('');
+     +(i===0?'<div class="row"><button class="btn sm" type="button" data-act="dl" data-id="'+esc(sid(a.id))+'">'+(inst?'패키지 다시 받기':'패키지 다운로드')+'</button>'+(a.mcp!==false?'<button class="btn sm" type="button" data-act="dl-json" data-id="'+esc(sid(a.id))+'">agent.json 받기</button>':'')+'</div>':'')+'</div></li>';}).join('');
   return form+'<ol class="vers">'+rows+'</ol>'+(a.versions.length<2?'<p class="hint">이전 버전 기록은 서버가 버전 목록을 내려줄 때 표시됩니다.</p>':'');
 }
 function bump(v){var p=String(v).split('.').map(function(x){return parseInt(x,10)||0;});while(p.length<3)p.push(0);p[2]+=1;return p.slice(0,3).join('.');}
 
-function download(id,btn){
+function download(id,btn,kind){
   var a=find(id);if(!a)return Promise.resolve();
   var orig=btn?btn.textContent:'';
   if(btn){btn.disabled=true;btn.textContent='받는 중…';}
-  return API.download(id,'agent-'+id+'.zip').then(function(){
+  return API.download(id,kind==='mcp'?'agent-'+id+'.json':'agent-'+id+'.zip',kind).then(function(){
     if(state.user){
       state.dl[sid(id)]={version:latest(a).v,at:today()};saveDl();
-      toast(a.name+' v'+latest(a).v+' 다운로드 완료');
+      toast(a.name+' v'+latest(a).v+(kind==='mcp'?' agent.json':'')+' 다운로드 완료');
     }else toast(a.name+' 다운로드 완료 · 로그인하면 마이페이지에 기록됩니다');
     updateNav();refreshView();
   }).catch(function(err){
@@ -361,6 +375,7 @@ function field(id,label,control,hint){
 function reqBadge(){return ' <span style="color:var(--danger)">*</span>';}
 
 function showEdit(id){
+  if(!state.user){state.afterLogin='edit-'+enc(id);location.hash='login';return;}
   var rt=routeToken;app.innerHTML=loadingHTML();
   API.get(id).then(function(a){
     if(rt!==routeToken)return;
@@ -371,6 +386,7 @@ function showEdit(id){
 }
 
 function viewRegister(edit){
+  if(!state.user){state.afterLogin=edit?'edit-'+enc(edit.id):'register';location.hash='login';return;}
   state.tags=edit?edit.tags.slice():[];
   state.reqTools=edit?edit.tools.slice():[];
   state.selectedFile=null;
@@ -462,6 +478,13 @@ function viewRegister(edit){
     }
   }
 
+  /* 일반 수정에서는 이름·소개만 바꿀 수 있음 (버전·프롬프트·스키마·실행 설정은 서버가 거부 → 새 버전 배포로 변경) */
+  if(edit){
+    ['f-ver','f-prompt','f-in-schema','f-out-schema','f-model','f-reqtool','f-browser','f-mcp'].forEach(function(i){var el=document.getElementById(i);if(el)el.disabled=true;});
+    var note=document.createElement('p');note.className='banner';note.style.margin='0';
+    note.innerHTML='일반 수정에서는 <strong>이름과 한 줄 소개</strong>만 바꿀 수 있습니다. 버전·프롬프트·스키마·실행 설정을 바꾸려면 상세 화면의 <strong>버전 관리 → 새 버전 배포</strong>를 이용하세요.';
+    document.getElementById('reg-form').insertBefore(note,document.getElementById('reg-form').firstChild);
+  }
   var form=document.getElementById('reg-form');
   paintTags();
   paintReqTools();
@@ -588,14 +611,13 @@ function validate(){
     else if(agents.some(function(a){return sid(a.id)===f.id;}))e['f-id']='이미 사용 중인 Agent ID입니다.';
   }
 
-  if(!isSemver(f.version))e['f-ver']='1.0.0 같은 형식으로 입력해 주세요.';
-  else if(cur&&cmp(f.version,latest(cur).v)<0)e['f-ver']='현재 버전(v'+latest(cur).v+')보다 낮출 수 없습니다.';
-
   if(!f.summary)e['f-sum']='한 줄 소개를 입력해 주세요.';
-  if(!f.prompt)e['f-prompt']='시스템 프롬프트를 입력해 주세요.';
-
-  if(!f.inputSchemaCheck.ok)e['f-in-schema']=f.inputSchemaCheck.error;
-  if(!f.outputSchemaCheck.ok)e['f-out-schema']=f.outputSchemaCheck.error;
+  if(state.editing===null){
+    if(!isSemver(f.version))e['f-ver']='1.0.0 같은 형식으로 입력해 주세요.';
+    if(!f.prompt)e['f-prompt']='시스템 프롬프트를 입력해 주세요.';
+    if(!f.inputSchemaCheck.ok)e['f-in-schema']=f.inputSchemaCheck.error;
+    if(!f.outputSchemaCheck.ok)e['f-out-schema']=f.outputSchemaCheck.error;
+  }
 
   if(state.editing===null){
     if(!f.file)e['f-file']='에이전트 패키지 압축파일(.zip 또는 .tar.gz)을 첨부해 주세요.';
@@ -641,35 +663,42 @@ function clearSession(){API.setToken('');state.user=null;loadUserData();updateNa
 function doLogout(){
   API.logout().then(function(){clearSession();toast('로그아웃했습니다');location.hash='browse';refreshView();});
 }
+var EMAIL_RE=/^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 function viewLogin(){
   if(state.user){location.hash='mypage';return;}
-  var su=state.authTab==='signup';
+  var su=state.authTab==='signup',canSend=!!API.authPaths.sendCode;
   app.innerHTML='<div class="auth-box panel"><div class="tabs" role="tablist">'
    +[['login','로그인'],['signup','회원가입']].map(function(t){return '<button class="tab" role="tab" type="button" data-act="authtab" data-authtab="'+t[0]+'" aria-selected="'+(state.authTab===t[0])+'">'+t[1]+'</button>';}).join('')+'</div>'
    +'<form class="form" id="auth-form" novalidate>'
-   +(su?field('a-name','이름','<input id="a-name" maxlength="20" autocomplete="name">'):'')
-   +field('a-id','아이디','<input id="a-id" maxlength="30" autocomplete="username" autocapitalize="none">')
-   +field('a-pw','비밀번호','<input id="a-pw" type="password" autocomplete="'+(su?'new-password':'current-password')+'">',su?'4자 이상':'')
+   +field('a-email','이메일','<input id="a-email" type="email" maxlength="100" autocomplete="'+(su?'email':'username')+'" autocapitalize="none" placeholder="name@example.com">')
+   +(su?(canSend?'<div><button class="btn sm" type="button" id="send-code" data-act="send-code">인증 메일 보내기</button></div>':'')
+      +field('a-code','이메일 인증 코드','<input id="a-code" autocomplete="one-time-code" autocapitalize="none">','인증 메일에 적힌 6자리 코드를 입력해 주세요.')
+      +field('a-nick','닉네임','<input id="a-nick" maxlength="20" autocomplete="nickname">'):'')
+   +field('a-pw','비밀번호','<input id="a-pw" type="password" autocomplete="'+(su?'new-password':'current-password')+'">',su?'12~72자':'')
    +(su?field('a-pw2','비밀번호 확인','<input id="a-pw2" type="password" autocomplete="new-password">'):'')
    +'<p class="err" id="a-err"></p>'
    +'<button class="btn primary" type="submit">'+(su?'가입하고 로그인':'로그인')+'</button></form>'
-   +(CFG.useMock?'<p class="hint" style="margin-top:12px">체험용 계정: demo / demo1234</p>':'')
-   +(state.afterLogin==='mypage'?'<p class="hint" style="margin-top:12px">마이페이지는 로그인한 뒤에 볼 수 있습니다.</p>':'')+'</div>';
-  document.getElementById('a-id').focus();
+   +(state.afterLogin?'<p class="hint" style="margin-top:12px">'+(state.afterLogin==='mypage'?'마이페이지는':'이 기능은')+' 로그인한 뒤에 사용할 수 있습니다.</p>':'')+'</div>';
+  document.getElementById('a-email').focus();
 }
 function submitAuth(){
-  var su=state.authTab==='signup',id=val('a-id'),pw=document.getElementById('a-pw').value,err=document.getElementById('a-err'),btn=document.querySelector('#auth-form [type="submit"]'),e={};
-  if(su&&!val('a-name'))e['a-name']='이름을 입력해 주세요.';
-  if(id.length<3||/\s/.test(id))e['a-id']='공백 없이 3자 이상 입력해 주세요.';
-  if(pw.length<(su?4:1))e['a-pw']=su?'비밀번호를 4자 이상 입력해 주세요.':'비밀번호를 입력해 주세요.';
+  var su=state.authTab==='signup',email=val('a-email'),pw=document.getElementById('a-pw').value,err=document.getElementById('a-err'),btn=document.querySelector('#auth-form [type="submit"]'),e={};
+  if(!EMAIL_RE.test(email))e['a-email']='올바른 이메일 주소를 입력해 주세요.';
+  if(su&&!val('a-code'))e['a-code']='이메일로 받은 인증 코드를 입력해 주세요.';
+  if(su&&(!val('a-nick')||val('a-nick').length>20))e['a-nick']='닉네임을 1~20자로 입력해 주세요.';
+  if(su&&(pw.length<12||pw.length>72))e['a-pw']='비밀번호는 12자 이상 72자 이하로 입력해 주세요.';
+  else if(!su&&!pw)e['a-pw']='비밀번호를 입력해 주세요.';
   if(su&&document.getElementById('a-pw2').value!==pw)e['a-pw2']='비밀번호가 서로 다릅니다.';
-  ['a-name','a-id','a-pw','a-pw2'].forEach(function(k){var el=document.getElementById(k+'-err');if(el)el.textContent=e[k]||'';});
+  ['a-email','a-code','a-nick','a-pw','a-pw2'].forEach(function(k){var el=document.getElementById(k+'-err');if(el)el.textContent=e[k]||'';});
   err.textContent='';
   var first=Object.keys(e)[0];if(first){document.getElementById(first).focus();return;}
   var label=btn.textContent;btn.disabled=true;btn.textContent='처리 중…';
-  var p=su?API.signup(id,pw,val('a-name')).then(function(){return API.login(id,pw);}):API.login(id,pw);
+  /* 회원가입: ① 코드 확인(verify-code) → verificationToken ② signup ③ 로그인 */
+  var code=val('a-code'),vt=state.vToken;
+  var tokenP=!su?null:(vt&&vt.email===email&&vt.code===code?Promise.resolve(vt.token):API.verifyCode(email,code).then(function(t){state.vToken={email:email,code:code,token:t};return t;}));
+  var p=su?tokenP.then(function(t){return API.signup(email,pw,val('a-nick'),t);}).then(function(){state.vToken=null;return API.login(email,pw);}):API.login(email,pw);
   p.then(function(user){
-    setSession(user);toast(user.name+'님, 환영합니다');
+    setSession(user);toast(user.name+'님, 환영합니다');state.authTab='login';
     var go=state.afterLogin||'browse';state.afterLogin='';location.hash=go;
     if(location.hash.slice(1)===go)route();
   }).catch(function(er){btn.disabled=false;btn.textContent=label;err.textContent=er.message;});
@@ -702,13 +731,13 @@ function viewConnector(){
    +'<div class="grid os-grid">'+cards+'</div>'
    +'<h2 class="sec">설치부터 연결까지</h2><ol class="steps panel">'
    +'<li><strong>커넥터 설치 파일을 받아 설치합니다.</strong><span class="muted">위에서 AgentMarketplaceMCP-Setup.exe를 받아 Windows 11에서 실행하세요.</span></li>'
-   +'<li><strong>웹에서 사용할 에이전트의 agent.json을 받습니다.</strong><span class="muted"><a href="#browse" style="text-decoration:underline">에이전트 목록</a>에서 에이전트를 고르고 상세 화면의 다운로드 버튼을 누르면 agent.json 파일이 저장됩니다.</span></li>'
+   +'<li><strong>웹에서 사용할 에이전트의 agent.json을 받습니다.</strong><span class="muted"><a href="#browse" style="text-decoration:underline">에이전트 목록</a>에서 MCP 지원 에이전트를 고르고 상세 화면의 <strong>agent.json 받기 (MCP 커넥터용)</strong> 버튼을 누르세요. (원본 ZIP을 주는 “패키지 다운로드”가 아닙니다.)</span></li>'
    +'<li><strong>커넥터에 에이전트를 가져옵니다.</strong><span class="muted">커넥터의 에이전트 관리 화면에서 가져오기를 눌러 받아 둔 agent.json을 선택하면 설치됩니다.</span></li>'
    +'<li><strong>커넥터에서 외부 연결을 시작합니다.</strong><span class="muted">커넥터의 외부 연결 시작 버튼을 누릅니다.</span></li>'
    +'<li><strong>외부 MCP 주소를 복사해 Claude나 Gemini에 등록합니다.</strong><span class="muted">커넥터에 표시되는 외부 MCP 주소를 복사해 Claude나 Gemini의 커스텀 커넥터로 추가하세요.</span></li>'
    +'<li><strong>OAuth 로그인 또는 토큰 입력을 마칩니다.</strong><span class="muted">인증까지 끝나야 연결이 완료됩니다.</span></li></ol>'
    +'<h2 class="sec">웹과 커넥터는 어떻게 이어지나요?</h2>'
-   +'<div class="panel stack" style="gap:8px"><p>이 웹은 커넥터를 직접 호출하거나 조작하지 않습니다. 웹과 커넥터를 잇는 것은 내려받은 <span class="mono">agent.json</span> 파일뿐이며, 이 파일을 커넥터에 직접 가져와야 에이전트가 설치됩니다.</p>'
+   +'<div class="panel stack" style="gap:8px"><p>이 웹은 커넥터를 직접 호출하거나 조작하지 않습니다. 웹과 커넥터를 잇는 것은 <span class="mono">agent.json 받기</span> 버튼으로 내려받은 파일뿐이며, 이 파일을 커넥터에 직접 가져와야 에이전트가 설치됩니다.</p>'
    +'<div><a class="btn" href="#browse">에이전트 둘러보기</a></div></div>';
 }
 
@@ -723,6 +752,7 @@ document.addEventListener('click',function(e){
   else if(act==='tab'){state.tab=b.getAttribute('data-tab');paintPanel(find(document.getElementById('panel').getAttribute('data-id')));}
   else if(act==='retry'){route();}
   else if(act==='dl'||act==='update'){download(id,b);}
+  else if(act==='dl-json'){download(id,b,'mcp');}
   else if(act==='updateall'){
     var p=Promise.resolve();
     agents.filter(function(x){return stateOf(x)==='outdated';}).forEach(function(x){p=p.then(function(){return download(x.id,null);});});
@@ -744,6 +774,20 @@ document.addEventListener('click',function(e){
       toast(a.name+' 삭제됨');updateNav();location.hash='browse';
     }).catch(function(err){toast(err.message);b.disabled=false;b.textContent='삭제';});
   }
+  else if(act==='send-code'){
+    var em=val('a-email'),emErr=document.getElementById('a-email-err');
+    if(!EMAIL_RE.test(em)){emErr.textContent='올바른 이메일 주소를 입력해 주세요.';document.getElementById('a-email').focus();return;}
+    emErr.textContent='';b.disabled=true;b.textContent='보내는 중…';
+    API.sendVerification(em).then(function(){
+      toast('인증 메일을 보냈습니다. 메일함을 확인해 주세요.');
+      var left=30;
+      (function tick(){
+        if(!document.body.contains(b))return;
+        if(left<=0){b.disabled=false;b.textContent='인증 메일 다시 보내기';return;}
+        b.textContent='다시 보내기 ('+left+')';left--;setTimeout(tick,1000);
+      })();
+    }).catch(function(er){toast(er.message);b.disabled=false;b.textContent='인증 메일 보내기';});
+  }
   else if(act==='logout'){doLogout();}
   else if(act==='authtab'){state.authTab=b.getAttribute('data-authtab');viewLogin();}
   else if(act==='conn-sample'){
@@ -763,20 +807,22 @@ document.addEventListener('submit',function(e){
   if(e.target.id==='auth-form'){e.preventDefault();submitAuth();return;}
   if(e.target.id!=='newver-form')return;
   e.preventDefault();
-  var a=find(document.getElementById('panel').getAttribute('data-id')),v=val('nv-v'),n=val('nv-n'),ok=true;
-  var ev=document.getElementById('nv-v-err'),en=document.getElementById('nv-n-err'),btn=e.target.querySelector('[type="submit"]');ev.textContent='';en.textContent='';
+  var a=find(document.getElementById('panel').getAttribute('data-id')),v=val('nv-v'),ok=true;
+  var ev=document.getElementById('nv-v-err'),btn=e.target.querySelector('[type="submit"]');ev.textContent='';
   if(!isSemver(v)){ev.textContent='1.0.0 같은 형식으로 입력해 주세요.';ok=false;}
   else if(cmp(v,latest(a).v)<=0){ev.textContent='현재 최신 v'+latest(a).v+'보다 큰 버전이어야 합니다.';ok=false;}
-  if(n.length<5){en.textContent='변경 내용을 5자 이상 적어 주세요.';ok=false;}
+  var fi=document.getElementById('nv-f'),nf=fi&&fi.files&&fi.files[0],ef=document.getElementById('nv-f-err');ef.textContent='';
+  if(!nf){ef.textContent='새 버전의 패키지 파일(.zip 또는 .tar.gz)을 첨부해 주세요.';ok=false;}
+  else if(!isValidPackageFile(nf)){ef.textContent='ZIP(.zip) 또는 TAR.GZ(.tar.gz) 파일만 올릴 수 있습니다.';ok=false;}
   if(!ok)return;
   btn.disabled=true;btn.textContent='배포 중…';
   var inV=validateJsonSchema(a.inputSchema),outV=validateJsonSchema(a.outputSchema);
-  API.update(a.id,{
+  API.createVersion(a.id,{
     id:a.id,name:a.name,summary:a.description,version:v,prompt:a.prompt,
     inputSchemaObj:inV.ok?inV.value:{type:'object',properties:{},required:[]},
     outputSchemaObj:outV.ok?outV.value:{type:'object',properties:{},required:[]},
-    requiredModel:a.requiredModel,requiredTools:a.tools,browserSupport:a.browserSupport,mcpSupport:a.mcp,changeLog:n
-  }).then(function(res){
+    requiredModel:a.requiredModel,requiredTools:a.tools,browserSupport:a.browserSupport,mcpSupport:a.mcp
+  },nf).then(function(res){
     upsert(res);toast('v'+v+' 배포 완료');updateNav();viewDetail(find(a.id));
   }).catch(function(err){toast(err.message);btn.disabled=false;btn.textContent='배포하기';});
 });
